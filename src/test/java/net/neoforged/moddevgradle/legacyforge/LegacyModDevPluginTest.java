@@ -5,10 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.lang.reflect.InvocationTargetException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.util.Map;
 import java.util.Set;
 import net.neoforged.moddevgradle.AbstractProjectBuilderTest;
 import net.neoforged.moddevgradle.internal.ExtractNatives;
@@ -19,7 +15,6 @@ import net.neoforged.moddevgradle.legacyforge.internal.LegacyForgeModDevPlugin;
 import net.neoforged.nfrtgradle.CreateMinecraftArtifacts;
 import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.Task;
-import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
@@ -90,19 +85,6 @@ public class LegacyModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
-    void testForge1122UsesUserdev3ForNeoFormRuntime() {
-        project.getExtensions().getByName("neoFormRuntime");
-        project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, extension -> extension.getVersion().set("2.0.19-legacy"));
-
-        extension.setVersion("1.12.2-14.23.5.2860");
-
-        var createArtifacts = project.getTasks().named("createMinecraftArtifacts", CreateMinecraftArtifacts.class).get();
-        assertEquals("net.minecraftforge:forge:1.12.2-14.23.5.2860:userdev3", createArtifacts.getNeoForgeArtifact().get());
-        assertThat(createArtifacts.getLegacyMcpMappings().isPresent()).isFalse();
-        assertEquals("1.12.2", extension.getMinecraftVersion());
-    }
-
-    @Test
     void testLegacyRunExtractsNatives() {
         extension.getRuns().create("client").client();
         project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, nfrt -> nfrt.getVersion().set("2.0.19-legacy"));
@@ -120,50 +102,6 @@ public class LegacyModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
-    void testForge1122DoesNotAddBootstrapLauncherExportsToJava8Run() {
-        var run = extension.getRuns().create("client");
-        run.client();
-        project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, nfrt -> nfrt.getVersion().set("2.0.19-legacy"));
-
-        extension.setVersion("1.12.2-14.23.5.2860");
-
-        assertThat(run.getJvmArguments().get())
-                .doesNotContain("--add-exports", "cpw.mods.bootstraplauncher/cpw.mods.bootstraplauncher=ALL-UNNAMED");
-    }
-
-    @Test
-    void testForge1122IgnoresRuntimePatchDiscrepanciesForPreparedDevJar() {
-        var run = extension.getRuns().create("client");
-        run.client();
-        project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, nfrt -> nfrt.getVersion().set("2.0.19-legacy"));
-
-        extension.setVersion("1.12.2-14.23.5.2860");
-
-        assertThat(run.getSystemProperties().get())
-                .containsEntry("fml.ignorePatchDiscrepancies", "true");
-    }
-
-    @Test
-    void testForge1122PassesSrgToMcpMappingsToLegacyDevLauncher() throws Exception {
-        extension.getRuns().create("client").client();
-        project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, nfrt -> nfrt.getVersion().set("2.0.19-legacy"));
-
-        extension.setVersion("1.12.2-14.23.5.2860");
-
-        var prepareRun = project.getTasks().named("prepareClientRun").get();
-        assertThat(getRunTemplateReplacements(prepareRun))
-                .containsEntry("mcp_to_srg", project.file("build/moddev/artifacts/intermediateToNamed.srg").getAbsolutePath());
-    }
-
-    @Test
-    void testForgeRepositorySupportsJarOnlyLegacyArtifacts() {
-        var forgeRepository = (MavenArtifactRepository) project.getRepositories().getByName("MinecraftForge");
-
-        assertThat(forgeRepository.getMetadataSources().isMavenPomEnabled()).isTrue();
-        assertThat(forgeRepository.getMetadataSources().isArtifactEnabled()).isTrue();
-    }
-
-    @Test
     void testForge1171UsesUserdevForNeoFormRuntime() {
         extension.setVersion("1.17.1-37.1.1");
 
@@ -171,15 +109,6 @@ public class LegacyModDevPluginTest extends AbstractProjectBuilderTest {
         assertEquals("net.minecraftforge:forge:1.17.1-37.1.1:userdev", createArtifacts.getNeoForgeArtifact().get());
         assertThat(createArtifacts.getLegacyMcpMappings().isPresent()).isFalse();
         assertEquals("1.17.1", extension.getMinecraftVersion());
-    }
-
-    @Test
-    void testForge1122RequiresLegacyNeoFormRuntimeSupport() {
-        var e = assertThrows(InvalidUserCodeException.class, () -> extension.setVersion("1.12.2-14.23.5.2860"));
-
-        assertThat(e).hasMessageContaining("Forge 1.12.2 requires NeoFormRuntime with legacy MCP support");
-        assertThat(e).hasMessageContaining("neoForge.neoFormRuntime.version");
-        assertThat(e).hasMessageContaining("2.0.19-legacy");
     }
 
     @Test
@@ -247,16 +176,4 @@ public class LegacyModDevPluginTest extends AbstractProjectBuilderTest {
         assertThatDependencies(configurationName).contains(MODDING_RUNTIME_ONLY_DEPENDENCIES);
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, String> getRunTemplateReplacements(Task task) throws Exception {
-        try {
-            var replacementsProperty = task.getClass().getMethod("getRunTemplateReplacements").invoke(task);
-            return (Map<String, String>) replacementsProperty.getClass().getMethod("get").invoke(replacementsProperty);
-        } catch (InvocationTargetException e) {
-            if (e.getCause() instanceof Exception exception) {
-                throw exception;
-            }
-            throw e;
-        }
-    }
 }

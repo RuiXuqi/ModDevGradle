@@ -41,23 +41,30 @@ legacyForge {
 }
 ```
 
-For Minecraft 1.12.2, use a Forge version such as:
+Minecraft 1.12.2 uses the isolated MCP toolchain plugin:
 
 ```groovy
-legacyForge {
-    version = "1.12.2-14.23.5.2860"
+plugins {
+    id 'net.neoforged.moddev.mcpforge' version '<version>'
+}
+
+mcpForge {
+    enable {
+        forgeVersion = "1.12.2-14.23.5.2860"
+        mcpMappings = "de.oceanlabs.mcp:mcp_stable:39-1.12@zip"
+    }
 }
 ```
 
 MDG will use Forge's `userdev3` artifact for 1.12.2. This requires an NFRT build with legacy MCP support
 (`--mcp-mappings` and the legacy MCP mapping result IDs). Until that NFRT release is the MDG default, set
-`neoForge.neoFormRuntime.version` to a compatible published version or substitute a local NFRT legacy build.
+`neoFormRuntime.version` to a compatible published version or substitute a local NFRT legacy build.
 
 NFRT's 1.12.2 legacy MCP pipeline uses `de.oceanlabs.mcp:mcp_stable:39-1.12@zip` by default; if you need a
 different MCP CSV mapping zip, configure it explicitly:
 
 ```groovy
-legacyForge {
+mcpForge {
     enable {
         forgeVersion = "1.12.2-14.23.5.2860"
         mcpMappings = "de.oceanlabs.mcp:mcp_stable:39-1.12@zip"
