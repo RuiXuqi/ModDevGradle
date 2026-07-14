@@ -157,15 +157,16 @@ Add an internal deep module at the point where `McpForgeModDevPlugin.enable`
 currently branches on Forge/MCP versions.
 
 ```java
-interface McpPlatformResolver {
+final class McpPlatformResolver {
     ResolvedMcpPlatform resolve(McpPlatformRequest request);
 }
 ```
 
-This is a real seam because it immediately has two adapters:
+This is a real seam because it immediately has three adapters:
 
-- `Forge1122PlatformResolver`
-- `Cleanroom1122PlatformResolver`
+- `ForgeMcpPlatformAdapter` for the existing Forge and NeoForge selectors;
+- `Cleanroom1122PlatformAdapter`;
+- `VanillaMcpPlatformAdapter` for the existing vanilla MCP selector.
 
 `McpPlatformRequest` snapshots the public DSL strings. `ResolvedMcpPlatform` is
 immutable configuration data, not a public DSL or a Gradle service locator. It
@@ -345,7 +346,9 @@ mcpForge {
 }
 ```
 
-Exactly one of `forgeVersion`, `cleanroomVersion`, or `mcpVersion` is allowed.
+Exactly one of `neoForgeVersion`, `forgeVersion`, `cleanroomVersion`, or
+`mcpVersion` is allowed. `neoForgeVersion` remains part of the internal legacy DSL
+for compatibility even though it is not a Cleanroom selector.
 Reject Cleanroom with any Minecraft version other than 1.12.2 and reject a project
 toolchain below Java 25 with a direct diagnostic.
 

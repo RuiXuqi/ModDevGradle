@@ -21,6 +21,9 @@ public abstract class McpForgeModdingSettings {
     private String forgeVersion;
 
     @Nullable
+    private String cleanroomVersion;
+
+    @Nullable
     private String mcpVersion;
 
     @Nullable
@@ -46,22 +49,33 @@ public abstract class McpForgeModdingSettings {
         return forgeVersion;
     }
 
+    public @Nullable String getCleanroomVersion() {
+        return cleanroomVersion;
+    }
+
     public @Nullable String getMcpVersion() {
         return mcpVersion;
     }
 
     /**
-     * NeoForge version number. You have to set either this, {@link #setForgeVersion} or {@link #setMcpVersion}.
+     * NeoForge version number. This is mutually exclusive with the other platform versions.
      */
     public void setNeoForgeVersion(String version) {
         this.neoForgeVersion = version;
     }
 
     /**
-     * Minecraft Forge version. You have to set either this, {@link #setNeoForgeVersion} or {@link #setMcpVersion}.
+     * Minecraft Forge version. This is mutually exclusive with the other platform versions.
      */
     public void setForgeVersion(String version) {
         this.forgeVersion = version;
+    }
+
+    /**
+     * Cleanroom version for Minecraft 1.12.2. This is mutually exclusive with the other platform versions.
+     */
+    public void setCleanroomVersion(String version) {
+        this.cleanroomVersion = version;
     }
 
     /**
