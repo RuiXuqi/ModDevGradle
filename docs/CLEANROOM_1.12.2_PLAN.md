@@ -1,8 +1,8 @@
 # Minecraft 1.12.2 Cleanroom support plan
 
-Status: design proposal based on the `adapt-legacy-1.12.2` branch, Unimined
-`lts/1.4`, RetroFuturaGradle `master`, and locally cached Cleanroom 0.5.12-alpha
-artifacts inspected on 2026-07-14.
+Status: implementation in progress on `adapt-legacy-1.12.2`, based on Unimined
+`lts/1.4`, RetroFuturaGradle `master`, Cleanroom 0.5.17-alpha, and
+NeoFormRuntime 2.0.29-legacy artifacts inspected and executed on 2026-07-14.
 
 This document separates verified facts from proposed design and open experiments.
 It is intended to be the implementation handoff for adding Cleanroom support after
@@ -55,19 +55,20 @@ DSL
   -> userdev run templates -> DevLaunch -> platform launcher
 ```
 
-The branch is not yet a reliable baseline:
+The Forge 1.12.2 baseline is complete:
 
-- `legacytest/forge1122/build.gradle:1` still applies `legacyforge`, not `mcpforge`.
-- `LEGACY.md:44` still documents the old entry point.
-- tests under `src/test/.../legacyforge` assert behavior moved to `mcpforge`.
-- no CI fixture exercises the new plugin ID.
+- `legacytest/forge1122` applies `mcpforge` and configures `mcpForge`.
+- MCP Forge tests own the Forge 1.12.2 behavior moved out of `legacyforge`.
+- the fixture compiles 2895 sources, produces an SRG `reobfJar`, and prepares
+  the client run through the new plugin;
+- incremental execution and a second configuration-cache run reuse their state;
+- ForgeGradle 2 cache mirroring remains part of the Forge adapter behavior.
 
-Cleanroom work must not begin by stacking changes on these stale fixtures. First
-make Forge 1.12.2 green through the new plugin.
+This is the regression baseline for every later Cleanroom phase.
 
-### Cleanroom 0.5.12-alpha artifact contract
+### Cleanroom 0.5.17-alpha artifact contract
 
-Locally inspected artifacts under `com.cleanroommc:cleanroom:0.5.12-alpha` show:
+Locally inspected artifacts under `com.cleanroommc:cleanroom:0.5.17-alpha` show:
 
 | Artifact | Purpose |
 | --- | --- |
@@ -76,13 +77,22 @@ Locally inspected artifacts under `com.cleanroommc:cleanroom:0.5.12-alpha` show:
 | `:installer` | launcher `version.json`, all runtime libraries, OS rules and native classifiers |
 | `:sources` | platform sources used by the userdev workflow |
 
+Resolve all four classifier artifacts non-transitively. The published POM and
+Gradle module metadata contain the producer's full dependency graph, including
+Linux-specific native selectors and internal Minecraft artifacts, and are not a
+portable development runtime contract. The unclassified 10.3 MB main jar also
+differs from the 5.4 MB universal jar. The installer names an unclassified
+Cleanroom library whose embedded bytes are the universal jar; do not resolve that
+name back to the different Maven main jar. The NFRT named game already contains
+the universal classes, so the installer Cleanroom entry is omitted from runs.
+
 The userdev `config.json` is NeoForm userdev spec 2. Relevant values are:
 
 - `notchObf = true`
 - `mcp = de.oceanlabs.mcp:mcp_config:1.12.2-20260220.202731@zip`
 - `binpatches = joined.lzma`
-- `universal = com.cleanroommc:cleanroom:0.5.12-alpha:universal@jar`
-- `sources = com.cleanroommc:cleanroom:0.5.12-alpha:sources@jar`
+- `universal = com.cleanroommc:cleanroom:0.5.17-alpha:universal@jar`
+- `sources = com.cleanroommc:cleanroom:0.5.17-alpha:sources@jar`
 - `ats = ["ats/forge_at.cfg"]`
 - client main: `com.cleanroommc.boot.MainClient`
 - server main: `com.cleanroommc.boot.MainServer`
@@ -91,12 +101,26 @@ The userdev `config.json` is NeoForm userdev spec 2. Relevant values are:
 
 Run environment values include `MCP_TO_SRG`, `MCP_MAPPINGS`,
 `FORGE_GROUP=com.cleanroommc`, `FORGE_VERSION`, `MC_VERSION`, and the FML client
-or server tweaker. Userdev spec must also be exposed as `FORGE_SPEC=2`.
+or server tweaker. The userdev root has `spec = 2`, but Cleanroom 0.5.17 does not
+publish `FORGE_SPEC` in either run and no current Cleanroom, Foundation, or
+legacydev code consumes that environment variable.
 
-Cleanroom runtime uses Java 25 and LWJGL 3. The current installer contains LWJGL
-3.3.6 bindings and classifiers for Windows, Linux, and macOS architectures. It also
+Cleanroom runtime uses Java 25 and LWJGL 3. The current userdev selects LWJGL
+3.4.1 bindings and the installer supplies classifiers for Windows, Linux, and
+macOS architectures. It also
 replaces many vanilla-era libraries with modern versions, including ASM, Netty,
 Log4j, JNA/OSHI, Guava, ICU, Mixin, and Foundation.
+
+The similarly named bridge artifacts have deliberately different scopes:
+
+- `com.cleanroommc:lwjglx:1.0.0` contains `org.lwjgl.*` compatibility classes and
+  is `compileOnly` in Cleanroom's own build;
+- `com.cleanroommc:lwjglxx:1.1.21` contains `org.lwjglx.*` runtime classes and is
+  listed by the current userdev;
+- `LWJGLTransformer` maps the runtime `org.lwjglx.*` classes to `org.lwjgl.*`.
+
+NFRT therefore adds `lwjglx` only to the Cleanroom recompile classpath after
+excluding vanilla LWJGL 2. It must not leak into the final runtime graph.
 
 Cleanroom development runs require project/mod output directories to be removed
 from the ordinary JVM classpath and passed as:
@@ -134,7 +158,7 @@ currently branches on Forge/MCP versions.
 
 ```java
 interface McpPlatformResolver {
-    ResolvedMcpPlatform resolve(Project project, McpForgeModdingSettings settings);
+    ResolvedMcpPlatform resolve(McpPlatformRequest request);
 }
 ```
 
@@ -143,8 +167,9 @@ This is a real seam because it immediately has two adapters:
 - `Forge1122PlatformResolver`
 - `Cleanroom1122PlatformResolver`
 
-`ResolvedMcpPlatform` is immutable configuration data, not a public DSL. It should
-carry Provider-backed values where resolution is lazy. It groups:
+`McpPlatformRequest` snapshots the public DSL strings. `ResolvedMcpPlatform` is
+immutable configuration data, not a public DSL or a Gradle service locator. It
+contains only immutable values and groups:
 
 - identity: platform kind, loader version, Minecraft version;
 - artifact input: main dependency, userdev notation/classifier, installer notation;
@@ -180,9 +205,9 @@ Cleanroom adapter:
   `ModDevArtifactsWorkflow`;
 - attaches explicit exclusions for conflicting vanilla libraries.
 
-Do not derive a Cleanroom MCP coordinate from `0.5.12-alpha`. The current Forge
+Do not derive a Cleanroom MCP coordinate from `0.5.17-alpha`. The current Forge
 rule does that at `LegacyForgeMetadataTransform.java:42`; for Cleanroom it would
-produce an invalid `mcp_config:0.5.12`.
+produce an invalid MCP config coordinate.
 
 Do not trust the published Gradle module metadata as the only runtime source. The
 installer version JSON is the cross-platform contract and contains OS rules for all
@@ -269,19 +294,25 @@ Other classifiers present in installer metadata can be enabled after CI coverage
 Continue using the userdev run templates parsed by `UserDevConfig`. The Cleanroom
 adapter adds only values not represented in the current record:
 
-- `FORGE_SPEC` from root userdev `spec`;
 - Java 25 launcher;
 - Cleanroom extra-path classpath layout;
-- exact `MCP_TO_SRG` TSRG v1 file expected by Cleanroom;
+- an explicit SRG-to-MCP mapping for `MCP_TO_SRG`;
 - installer/userdev-selected runtime libraries and natives.
+
+The root userdev `spec` should remain available as platform metadata for generic
+userdev compatibility, but current Cleanroom runs do not require a `FORGE_SPEC`
+environment value.
 
 Do not hardcode `com.cleanroommc.boot.MainClient` in generic workflow code. It is
 currently the verified value, but the source of truth is userdev metadata.
 
-`MCP_TO_SRG` needs an explicit mapping format contract. The existing output named
-`intermediateToNamed.srg` and Cleanroom's expected SRG-to-MCP TSRG v1 are not
-interchangeable just because both contain the same namespaces. Request or convert
-an NFRT result with the required direction and format, and test its header/content.
+`MCP_TO_SRG` is a historical, directionally misleading name. Its left side must
+be SRG and its right side MCP/named. Cleanroom's own current build passes a
+no-parameter TSRG2 file, while its remapper also accepts a headerless TSRG v1 body.
+ModDevGradle may choose either representation, but must request or convert an NFRT
+result with the required direction and test its header and body. The existing
+`intermediaryToNamed.srg` output cannot be accepted merely because its namespaces
+sound similar.
 
 Keep DevLaunch only if an actual Java 25 client/server smoke proves the two-stage
 launch works with Foundation. Otherwise, allow the run profile to launch the
@@ -303,7 +334,7 @@ java {
 
 mcpForge {
     enable {
-        cleanroomVersion = '0.5.12-alpha'
+        cleanroomVersion = '0.5.17-alpha'
         mcpMappings = 'de.oceanlabs.mcp:mcp_stable:39-1.12@zip'
     }
 
@@ -326,7 +357,7 @@ matrix and can be added later as an expert escape hatch.
 
 Each step should be a separately green commit.
 
-### Phase 0: establish the Forge baseline
+### Phase 0: establish the Forge baseline (complete)
 
 1. Move 1.12.2 tests from `LegacyForgeModDevPluginTest` to a new MCP plugin test.
 2. Change `legacytest/forge1122` to use `mcpforge` and `mcpForge`.
@@ -334,25 +365,61 @@ Each step should be a separately green commit.
 4. Make unit tests, configuration-cache checks, compile, reobf, and a Forge run
    preparation smoke pass before Cleanroom code is introduced.
 
-### Phase 1: prove NFRT compatibility
+### Phase 1: prove NFRT compatibility (complete)
 
 Run the current compatible NFRT build directly with the Cleanroom userdev:
 
 ```text
---neoforge com.cleanroommc:cleanroom:0.5.12-alpha:userdev
+--neoforge com.cleanroommc:cleanroom:0.5.17-alpha:userdev
 --mcp-mappings de.oceanlabs.mcp:mcp_stable:39-1.12@zip
---repository https://repo.cleanroommc.com/releases
---repository https://repo.cleanroommc.com/snapshots
---repository https://maven.arcseekers.com/releases
+--add-repository https://repo.cleanroommc.com/releases
+--add-repository https://maven.arcseekers.com/releases
+--add-repository https://maven.minecraftforge.net/
+--add-repository https://libraries.minecraft.net/
 --dist joined
 ```
 
+Add the Cleanroom snapshots repository only when resolving a snapshot version.
+Use an isolated NFRT home for the clean-cache verification so a previously cached
+`lzma:lzma:0.0.1` or tool artifact cannot mask a missing repository.
+
 Verify named classes/sources, named-to-SRG, SRG-to-named, notch-to-SRG, CSV mapping,
-and a TSRG v1 SRG-to-MCP result.
+and an explicit SRG-to-MCP result in a format accepted by Cleanroom.
 
 If NFRT cannot consume Cleanroom spec 2, extend NFRT's generic userdev parser. Do
 not implement a second decompiler/patcher pipeline inside ModDevGradle. This is the
 main go/no-go gate.
+
+NeoFormRuntime 2.0.29-legacy passes this gate with Cleanroom 0.5.17-alpha and
+CodeChicken DiffPatch 2.0.0.36. The required legacy fixes are:
+
+- normalize malformed bare blank context lines in both MCP and userdev patch zips;
+- use fuzzy legacy patching after normalization, producing no rejects;
+- run MCP cleanup before injecting Cleanroom sources so its `/// Copyright`
+  headers remain intact;
+- exclude conflicting manifest libraries from the recompile classpath without
+  excluding explicit userdev libraries;
+- add `com.cleanroommc:lwjglx:1.0.0` only as a compile-time compatibility jar.
+
+The final locally published NFRT jar compiled 3195 Java sources with 97
+classpath entries.
+The resulting game jar contains 5209 classes, including 381 Cleanroom and 3418
+Minecraft classes; the sources jar contains 3195 Java files, including 292
+Cleanroom files. The isolated-home run completed in 303.47 seconds, resolving
+`lzma` from Mojang libraries, `lwjglx` from Arcseekers, and MCP cleanup from Forge
+Maven. A second identical run reused every cacheable pipeline node in 1.06 seconds.
+
+NFRT exposes the SRG-to-MCP mapping as
+`intermediaryToNamedMappingTsrg`, serialized as headerless TSRG v1. Its complete
+mapping set is semantically identical to the existing SRG result: 3344 classes,
+11915 fields, and 20817 methods, with zero class, field, or method differences.
+Named-to-SRG, SRG-to-named, notch-to-SRG, CSV, and SRG-to-MCP TSRG outputs were all
+written successfully.
+
+Version 2.0.29-legacy is not yet available from a remote Maven repository. The
+existing Forge CI fixture therefore remains on the remotely resolvable 2.0.27
+baseline. A Cleanroom fixture must provision or resolve 2.0.29-legacy reproducibly
+before pinning it in CI; `mavenLocal()` alone is not an acceptable committed setup.
 
 ### Phase 2: introduce the platform seam
 
@@ -378,7 +445,8 @@ main go/no-go gate.
 2. Add vanilla conflict exclusions and metadata-driven runtime libraries.
 3. Add deterministic OS/arch native selection.
 4. Implement the Cleanroom classpath partition and `crl.dev.extrapath`.
-5. Add `FORGE_SPEC` and mapping placeholders from structured userdev metadata.
+5. Add mapping placeholders from structured userdev metadata and retain root
+   userdev spec as profile metadata.
 6. Make Gradle and all IDE launch models consume the same prepared runtime result.
 
 ### Phase 5: compatibility features
@@ -424,16 +492,13 @@ Pin versions in CI; a separate scheduled job may probe the latest release.
 
 These are blockers or design inputs, not implementation guesses:
 
-1. Can the selected NFRT version consume current Cleanroom spec-2 userdev and its
-   timestamped MCP config without a Cleanroom-specific NFRT patch?
-2. Which NFRT result is the exact TSRG v1 SRG-to-MCP map consumed by Foundation?
-3. Does DevLaunch successfully hand off to `com.cleanroommc.boot.MainClient` and
+1. Does DevLaunch successfully hand off to `com.cleanroommc.boot.MainClient` and
    `MainServer` on Java 25 when mod outputs are removed from its system classpath?
-4. Are Cleanroom LWJGL native jars intentionally self-extracted from the runtime
+2. Are Cleanroom LWJGL native jars intentionally self-extracted from the runtime
    classpath, or is an explicit `org.lwjgl.librarypath` needed on any platform?
-5. Does Gradle 8.9 remain an acceptable supported host for Java 25 toolchains, or
+3. Does Gradle 8.9 remain an acceptable supported host for Java 25 toolchains, or
    should Cleanroom mode require a newer Gradle while the rest of MDG does not?
-6. Which older Cleanroom release is the minimum worth supporting under the current
+4. Which older Cleanroom release is the minimum worth supporting under the current
    artifact schema?
 
 The local Gradle 8.9 wrapper detects and can select installed Java 25 toolchains,
