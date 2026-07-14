@@ -32,7 +32,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         extension = ExtensionUtils.getExtension(project, "mcpForge", McpForgeExtension.class);
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.19-legacy");
+                .getVersion().set("2.0.27-legacy");
 
         var java = ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class);
         java.getToolchain().getLanguageVersion().set(JavaLanguageVersion.current());
@@ -97,7 +97,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         assertThat(e).hasMessageContaining("Forge 1.12.2 requires NeoFormRuntime with legacy MCP support");
         assertThat(e).hasMessageContaining("neoForge.neoFormRuntime.version");
-        assertThat(e).hasMessageContaining("2.0.19-legacy");
+        assertThat(e).hasMessageContaining("2.0.27-legacy");
     }
 
     private void enableForge1122() {

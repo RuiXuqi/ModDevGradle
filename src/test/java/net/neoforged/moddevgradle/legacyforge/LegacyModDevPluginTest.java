@@ -87,7 +87,7 @@ public class LegacyModDevPluginTest extends AbstractProjectBuilderTest {
     @Test
     void testLegacyRunExtractsNatives() {
         extension.getRuns().create("client").client();
-        project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, nfrt -> nfrt.getVersion().set("2.0.19-legacy"));
+        project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, nfrt -> nfrt.getVersion().set("2.0.27-legacy"));
 
         extension.setVersion("1.12.2-14.23.5.2860");
 

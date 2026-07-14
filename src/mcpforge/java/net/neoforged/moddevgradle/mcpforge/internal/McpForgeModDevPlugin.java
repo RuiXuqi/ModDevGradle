@@ -73,7 +73,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
 
     public static final String CONFIGURATION_TOOL_ART = "autoRenamingToolRuntime";
     public static final String CONFIGURATION_TOOL_INSTALLERTOOLS = "installerToolsRuntime";
-    private static final String LEGACY_MCP_NFRT_EXAMPLE = "2.0.19-legacy";
+    private static final String LEGACY_MCP_NFRT_EXAMPLE = "2.0.27-legacy";
 
     private final MinecraftMappings namedMappings;
     private final MinecraftMappings srgMappings;
