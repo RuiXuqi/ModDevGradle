@@ -105,6 +105,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         // Metadata transforms
         project.getDependencies().getComponents().withModule("net.minecraftforge:forge", LegacyForgeMetadataTransform.class);
         project.getDependencies().getComponents().withModule("net.minecraftforge:forge", LegacyForgeLibraryMetadataRule.class);
+        project.getDependencies().getComponents().withModule("com.cleanroommc:cleanroom", CleanroomMetadataTransform.class);
         project.getDependencies().getComponents().withModule("de.oceanlabs.mcp:mcp_config", McpMetadataTransform.class);
         // Legacy Forge upgrades some deps (e.g. log4j2); relax the strict version requirements we can't otherwise fix.
         project.getDependencies().getComponents().withModule("net.neoforged:minecraft-dependencies", NonStrictDependencyTransform.class);
@@ -390,6 +391,25 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 case JAVA_OBJECTIVE_C_BRIDGE -> configureJavaObjectiveCBridgeRepository(project, requiredRepository);
             }
         }
+        if (requiredRepositories.contains(ResolvedMcpPlatform.RequiredRepository.CLEANROOM_RELEASES)
+                || requiredRepositories.contains(ResolvedMcpPlatform.RequiredRepository.CLEANROOM_SNAPSHOTS)) {
+            prioritizeMavenCentralBeforeMojang(project.getRepositories());
+        }
+    }
+
+    private static void prioritizeMavenCentralBeforeMojang(RepositoryHandler repositories) {
+        var central = repositories.findByName(RepositoryHandler.DEFAULT_MAVEN_CENTRAL_REPO_NAME);
+        var mojang = repositories.findByName("Mojang Minecraft Libraries");
+        if (central == null || mojang == null) {
+            return;
+        }
+        var centralIndex = repositories.indexOf(central);
+        var mojangIndex = repositories.indexOf(mojang);
+        if (centralIndex < mojangIndex) {
+            return;
+        }
+        repositories.remove(central);
+        repositories.add(mojangIndex, central);
     }
 
     private static void configureMavenRepository(

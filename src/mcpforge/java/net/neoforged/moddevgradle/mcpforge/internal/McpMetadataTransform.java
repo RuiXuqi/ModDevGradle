@@ -28,11 +28,10 @@ public class McpMetadataTransform extends LegacyMetadataTransform {
 
     @Override
     public void execute(ComponentMetadataContext context) {
-        executeWithConfig(context, createPath(context, "", "zip"));
+        executeWithConfig(context, createPath(context, "", "zip"), this::adaptWithConfig);
     }
 
-    @Override
-    protected void adaptWithConfig(ComponentMetadataContext context, JsonObject config) {
+    private void adaptWithConfig(ComponentMetadataContext context, JsonObject config) {
         var details = context.getDetails();
         var id = details.getId();
 

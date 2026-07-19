@@ -438,11 +438,33 @@ before pinning it in CI; `mavenLocal()` alone is not an acceptable committed set
 ### Phase 3: Cleanroom artifacts and metadata
 
 1. Add content-filtered Cleanroom releases/snapshots and Arcseekers repositories.
-2. Register the Cleanroom component metadata adapter.
+2. Register the Cleanroom component metadata adapter. The adapter reads both the
+   `userdev` `config.json` and the `installer` `version.json` through Gradle's
+   repository resource accessor, then exposes the existing ModDev capabilities:
+   `modDevConfig`, `modDevBundle`, `modDevModulePath`, `modDevApiElements`,
+   `modDevRuntimeElements`, a default `universalJar`, and a documentation
+   `sourcesElements` variant. Published `apiElements`/`runtimeElements` are
+   disabled so the 10.3 MB unclassified Cleanroom jar cannot replace the 5.4 MB
+   universal jar.
 3. Resolve userdev/universal/sources/installer from their correct classifiers.
-4. Parse arrays and objects with Gson models; never use string splitting.
+4. Parse arrays and objects with Gson models; coordinates from the userdev MCP
+   field are kept as data (the archive suffix is removed only when selecting the
+   existing MCP metadata rule). Compile metadata adds `com.cleanroommc:lwjglx`
+   as a compatibility-only dependency; runtime metadata uses `lwjglxx` from the
+   userdev library list and never adds `lwjglx`.
 5. Feed the userdev artifact to NFRT and expose the generated mappings.
 6. Add compile and reobf functional tests before adding game launch behavior.
+
+The first metadata implementation is verified against the current
+`com.cleanroommc:cleanroom:0.5.17-alpha` repository: bundle, sources, compile,
+and runtime configurations resolve without local Maven publication, and the
+runtime graph contains `cleanroom-0.5.17-alpha-universal.jar` rather than the
+unclassified main jar. A TestKit regression uses a synthetic local Maven module
+to verify the same capability and classifier selection without making the normal
+test suite network-dependent. Installer native classifier selection and the associated
+OS/architecture exclusions remain Phase 4 work; the installer JSON is already
+parsed and validated at metadata-rule execution so that work uses the same
+structured contract.
 
 ### Phase 4: Java 25, libraries, and run layout
 

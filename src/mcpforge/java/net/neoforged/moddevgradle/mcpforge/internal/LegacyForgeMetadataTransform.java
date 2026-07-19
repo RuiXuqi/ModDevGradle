@@ -26,11 +26,13 @@ public class LegacyForgeMetadataTransform extends LegacyMetadataTransform {
     @Override
     public void execute(ComponentMetadataContext context) {
         var versionCapabilities = VersionCapabilitiesInternal.ofForgeVersion(context.getDetails().getId().getVersion());
-        executeWithConfig(context, createPath(context, LegacyForgeArtifacts.userdevClassifier(versionCapabilities), "jar"));
+        executeWithConfig(
+                context,
+                createPath(context, LegacyForgeArtifacts.userdevClassifier(versionCapabilities), "jar"),
+                this::adaptWithConfig);
     }
 
-    @Override
-    public void adaptWithConfig(ComponentMetadataContext context, JsonObject config) {
+    private void adaptWithConfig(ComponentMetadataContext context, JsonObject config) {
         var details = context.getDetails();
         var id = details.getId();
         var versionCapabilities = VersionCapabilitiesInternal.ofForgeVersion(id.getVersion());

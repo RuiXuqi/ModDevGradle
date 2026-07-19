@@ -139,6 +139,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(project.getRepositories().findByName("MavenRepo")).isNotNull();
         assertThat(project.getRepositories().findByName("Cleanroom Releases")).isNotNull();
         assertThat(project.getRepositories().findByName("Arcseekers Releases")).isNotNull();
+        var repositoryNames = project.getRepositories().stream().map(repository -> repository.getName()).toList();
+        assertThat(repositoryNames.indexOf("MavenRepo"))
+                .isLessThan(repositoryNames.indexOf("Mojang Minecraft Libraries"));
         assertThat(McpToolchainHooks.get(project).usesLegacyAppleLwjgl2("1.12.2")).isFalse();
         assertThat(McpToolchainHooks.get(project).usesLegacyNativesExtraction("1.12.2")).isFalse();
         assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isFalse();
