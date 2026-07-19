@@ -155,6 +155,8 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
     @Test
     void cleanroom1122RejectsNeoFormRuntimeWithoutItsVerifiedCompatibilityFixes() {
+        ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
+                .getVersion().set("2.0.18");
         var error = assertThrows(InvalidUserCodeException.class, () -> extension.enable(settings -> {
             settings.setCleanroomVersion(CLEANROOM_VERSION);
             settings.setMcpMappings(MCP_MAPPINGS);

@@ -2,7 +2,6 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import javax.inject.Inject;
 import org.gradle.api.Action;
-import org.gradle.api.artifacts.CacheableRule;
 import org.gradle.api.artifacts.ComponentMetadataContext;
 import org.gradle.api.artifacts.ComponentMetadataDetails;
 import org.gradle.api.artifacts.DirectDependenciesMetadata;
@@ -16,7 +15,7 @@ import org.gradle.api.attributes.Usage;
 import org.gradle.api.model.ObjectFactory;
 
 /** Adds the classifier variants consumed by the shared MCP workflow to Cleanroom's Maven module. */
-@CacheableRule
+// Deliberately not cacheable: Gradle 8.9 cannot restore this rule's repository-resource result from md-rule.bin.
 public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
     @Inject
     public CleanroomMetadataTransform(ObjectFactory objects, RepositoryResourceAccessor repositoryResourceAccessor) {

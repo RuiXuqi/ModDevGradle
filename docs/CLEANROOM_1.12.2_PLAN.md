@@ -111,6 +111,10 @@ macOS architectures. It also
 replaces many vanilla-era libraries with modern versions, including ASM, Netty,
 Log4j, JNA/OSHI, Guava, ICU, Mixin, and Foundation.
 
+The shared remap tools must also understand Java 25 class files. MCP Forge uses
+`AutoRenamingTool:2.0.18` and `installertools:4.0.17`, both embedding ASM 9.9.1;
+the older defaults fail on class-file major version 69 during compile or reobf.
+
 The similarly named bridge artifacts have deliberately different scopes:
 
 - `com.cleanroommc:lwjglx:1.0.0` contains `org.lwjgl.*` compatibility classes and

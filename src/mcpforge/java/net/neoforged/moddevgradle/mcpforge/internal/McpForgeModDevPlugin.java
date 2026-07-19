@@ -117,14 +117,14 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             spec.setCanBeConsumed(false);
             spec.setCanBeResolved(true);
             spec.setTransitive(false);
-            spec.getDependencies().add(depFactory.create("net.neoforged:AutoRenamingTool:2.0.4:all"));
+            spec.getDependencies().add(depFactory.create("net.neoforged:AutoRenamingTool:2.0.18:all"));
         });
         var installerToolsRuntime = project.getConfigurations().create(CONFIGURATION_TOOL_INSTALLERTOOLS, spec -> {
             spec.setDescription("The InstallerTools CLI tool");
             spec.setCanBeConsumed(false);
             spec.setCanBeResolved(true);
             spec.setTransitive(false);
-            spec.getDependencies().add(depFactory.create("net.neoforged.installertools:installertools:3.0.4:fatjar"));
+            spec.getDependencies().add(depFactory.create("net.neoforged.installertools:installertools:4.0.17:fatjar"));
         });
 
         // Extensions. extraMixinMappings shares mixin-generated mappings with the obfuscation extension.

@@ -1,0 +1,49 @@
+plugins {
+    id 'net.neoforged.moddev.mcpforge'
+}
+
+repositories {
+    // Temporary until the Cleanroom-compatible NFRT build is published remotely.
+    mavenLocal()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+neoFormRuntime {
+    version = '2.0.29-legacy'
+}
+
+mcpForge {
+    enable {
+        cleanroomVersion = '0.5.17-alpha'
+        mcpMappings = 'de.oceanlabs.mcp:mcp_stable:39-1.12@zip'
+    }
+    mods {
+        cleanroomtest {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+def reobfJar = tasks.named('reobfJar')
+
+tasks.register('verifyReobfJar') {
+    dependsOn reobfJar
+    inputs.file(reobfJar.flatMap { it.archiveFile })
+    doLast {
+        def jarFile = reobfJar.get().archiveFile.get().asFile
+        def classBytes = new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+            zip.getInputStream(zip.getEntry('cleanroomtest/CleanroomTestMod.class')).bytes
+        }
+        def classText = new String(classBytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+        assert classText.contains('field_150348_b'): 'reobfJar did not emit the SRG Blocks.STONE field name'
+    }
+}
+
+tasks.named('check') {
+    dependsOn 'verifyReobfJar'
+}
