@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import net.neoforged.moddevgradle.AbstractProjectBuilderTest;
 import net.neoforged.moddevgradle.internal.ExtractNatives;
+import net.neoforged.moddevgradle.internal.McpToolchainHooks;
+import net.neoforged.moddevgradle.internal.RunGameTask;
 import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
 import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeExtension;
 import net.neoforged.moddevgradle.mcpforge.internal.McpForgeModDevPlugin;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     private static final String FORGE_VERSION = "1.12.2-14.23.5.2860";
+    private static final String CLEANROOM_VERSION = "0.5.17-alpha";
     private static final String MCP_MAPPINGS = "de.oceanlabs.mcp:mcp_stable:39-1.12@zip";
 
     private final McpForgeExtension extension;
@@ -73,6 +76,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         enableForge1122();
 
         var extractNatives = project.getTasks().named("extractClientNatives", ExtractNatives.class);
+        assertThat(project.getRepositories().findByName("MinecraftMachina Apple Silicon LWJGL2")).isNotNull();
+        assertThat(McpToolchainHooks.get(project).usesLegacyNativesExtraction("1.12.2")).isTrue();
+        assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isTrue();
         assertThat(project.getTasks().named("prepareClientRun").get().getDependsOn())
                 .contains(extractNatives);
         assertThat(extractNatives.get().getEnabledForRun().get()).isTrue();
@@ -95,9 +101,89 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         var e = assertThrows(InvalidUserCodeException.class, this::enableForge1122);
 
-        assertThat(e).hasMessageContaining("Forge 1.12.2 requires NeoFormRuntime with legacy MCP support");
+        assertThat(e).hasMessageContaining("Forge 1.12.2 requires NeoFormRuntime 2.0.20 or newer");
         assertThat(e).hasMessageContaining("neoForge.neoFormRuntime.version");
         assertThat(e).hasMessageContaining("2.0.27-legacy");
+    }
+
+    @Test
+    void cleanroom1122EntersTheSharedMcpModelWithoutForgeCompatibilityBehavior() {
+        var run = extension.getRuns().create("client");
+        run.client();
+        ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
+                .getVersion().set("2.0.29-legacy");
+        ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
+                .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
+
+        extension.enable(settings -> {
+            settings.setCleanroomVersion(CLEANROOM_VERSION);
+            settings.setMcpMappings(MCP_MAPPINGS);
+        });
+
+        var createArtifacts = project.getTasks().named("createMinecraftArtifacts", CreateMinecraftArtifacts.class).get();
+        assertThat(createArtifacts.getNeoForgeArtifact().get())
+                .isEqualTo("com.cleanroommc:cleanroom:" + CLEANROOM_VERSION + ":userdev");
+        assertThat(createArtifacts.getLegacyMcpMappings().get()).isEqualTo(MCP_MAPPINGS);
+        assertThat(createArtifacts.getAdditionalRepositories().get()).containsExactly(
+                "https://repo.maven.apache.org/maven2/",
+                "https://libraries.minecraft.net/",
+                "https://maven.minecraftforge.net/",
+                "https://repo.cleanroommc.com/releases",
+                "https://maven.arcseekers.com/releases");
+        assertThat(createArtifacts.getToolsJavaExecutable().get())
+                .isEqualTo(createArtifacts.getJavaExecutable().get());
+        assertThat(extension.getMinecraftVersion()).isEqualTo("1.12.2");
+        assertThat(project.getTasks().findByName("populateForgeGradleMcpCache")).isNull();
+        assertThat(run.getEnvironment().get()).doesNotContainKeys("FORGE_GROUP", "FORGE_VERSION");
+        assertThat(project.getRepositories().findByName("MinecraftMachina Apple Silicon LWJGL2")).isNull();
+        assertThat(project.getRepositories().findByName("MavenRepo")).isNotNull();
+        assertThat(project.getRepositories().findByName("Cleanroom Releases")).isNotNull();
+        assertThat(project.getRepositories().findByName("Arcseekers Releases")).isNotNull();
+        assertThat(McpToolchainHooks.get(project).usesLegacyAppleLwjgl2("1.12.2")).isFalse();
+        assertThat(McpToolchainHooks.get(project).usesLegacyNativesExtraction("1.12.2")).isFalse();
+        assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isFalse();
+        assertThat(project.getTasks().named("extractClientNatives", ExtractNatives.class)
+                        .get().getEnabledForRun().get())
+                .isFalse();
+        assertThat(project.getTasks().named("runClient", RunGameTask.class)
+                        .get().getJavaLauncher().get().getMetadata().getLanguageVersion())
+                .isEqualTo(JavaLanguageVersion.of(25));
+    }
+
+    @Test
+    void cleanroom1122RejectsNeoFormRuntimeWithoutItsVerifiedCompatibilityFixes() {
+        var error = assertThrows(InvalidUserCodeException.class, () -> extension.enable(settings -> {
+            settings.setCleanroomVersion(CLEANROOM_VERSION);
+            settings.setMcpMappings(MCP_MAPPINGS);
+        }));
+
+        assertThat(error).hasMessageContaining("Cleanroom 1.12.2 requires NeoFormRuntime 2.0.29 or newer");
+        assertThat(error).hasMessageContaining("2.0.29-legacy");
+    }
+
+    @Test
+    void cleanroom1122RejectsAProjectToolchainBelowJava25() {
+        ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
+                .getVersion().set("2.0.29-legacy");
+        ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
+                .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(17));
+
+        var error = assertThrows(InvalidUserCodeException.class, () -> extension.enable(settings -> {
+            settings.setCleanroomVersion(CLEANROOM_VERSION);
+            settings.setMcpMappings(MCP_MAPPINGS);
+        }));
+
+        assertThat(error).hasMessageContaining("project Java toolchain to use Java 25 or newer");
+    }
+
+    @Test
+    void vanillaMcpPreservesExistingFg2CacheBehaviorWhenMappingsAreConfigured() {
+        extension.enable(settings -> {
+            settings.setMcpVersion("1.20.1");
+            settings.setMcpMappings(MCP_MAPPINGS);
+        });
+
+        assertThat(project.getTasks().findByName("populateForgeGradleMcpCache")).isNotNull();
     }
 
     private void enableForge1122() {

@@ -94,6 +94,44 @@ public record ModDevArtifactsWorkflow(
             VersionCapabilitiesInternal versionCapabilities,
             boolean disableRecompilation,
             @Nullable String legacyMcpMappings) {
+        return create(
+                project,
+                enabledSourceSets,
+                branding,
+                extension,
+                moddingDependencies,
+                artifactNamingStrategy,
+                accessTransformers,
+                interfaceInjectionData,
+                versionCapabilities,
+                disableRecompilation,
+                legacyMcpMappings,
+                versionCapabilities.javaVersion(),
+                versionCapabilities.javaVersion(),
+                versionCapabilities.javaVersion(),
+                legacyMcpMappings == null
+                        ? List.of()
+                        : List.of(
+                                "https://repo1.maven.org/maven2/",
+                                "https://libraries.minecraft.net/",
+                                "https://maven.minecraftforge.net/"));
+    }
+
+    public static ModDevArtifactsWorkflow create(Project project,
+            Collection<SourceSet> enabledSourceSets,
+            Branding branding,
+            ModDevExtension extension,
+            ModdingDependencies moddingDependencies,
+            ArtifactNamingStrategy artifactNamingStrategy,
+            Configuration accessTransformers,
+            Configuration interfaceInjectionData,
+            VersionCapabilitiesInternal versionCapabilities,
+            boolean disableRecompilation,
+            @Nullable String legacyMcpMappings,
+            int projectJavaVersion,
+            int toolsJavaVersion,
+            int runtimeJavaVersion,
+            List<String> additionalRepositories) {
         if (project.getExtensions().findByName(EXTENSION_NAME) != null) {
             throw new InvalidUserCodeException("You cannot enable modding in the same project twice.");
         }
@@ -125,7 +163,7 @@ public record ModDevArtifactsWorkflow(
         // Try to give people at least a fighting chance to run on the correct java version
         var toolchainSpec = javaExtension.getToolchain();
         try {
-            toolchainSpec.getLanguageVersion().convention(JavaLanguageVersion.of(versionCapabilities.javaVersion()));
+            toolchainSpec.getLanguageVersion().convention(JavaLanguageVersion.of(projectJavaVersion));
         } catch (IllegalStateException e) {
             // We tried our best, but the java version was already resolved and is thus finalized
             // this can occur if any dependency resolution happens since it reads this version for the attributes
@@ -150,13 +188,13 @@ public record ModDevArtifactsWorkflow(
 
             // NFRT needs access to a JDK of the right version to be able to correctly decompile and recompile the code
             task.getToolsJavaExecutable().set(javaToolchainService
-                    .launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.of(versionCapabilities.javaVersion())))
+                    .launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.of(toolsJavaVersion)))
                     .map(javaLauncher -> javaLauncher.getExecutablePath().getAsFile().getAbsolutePath()));
             // NFRT itself needs to run with a newer version of the JDK to be able to compile with -release 25, for example
             // It can however not run with Java 25 and compile Java 8 code while maintaining the same lambda naming.
-            if (versionCapabilities.javaVersion() > 21) {
+            if (runtimeJavaVersion > 21) {
                 task.getJavaExecutable().set(javaToolchainService
-                        .launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.of(versionCapabilities.javaVersion())))
+                        .launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.of(runtimeJavaVersion)))
                         .map(javaLauncher -> javaLauncher.getExecutablePath().getAsFile().getAbsolutePath()));
             }
 
@@ -181,12 +219,8 @@ public record ModDevArtifactsWorkflow(
                 // NFRT consults by default: lzma:lzma only lives on Mojang's library repository, vecmath/trove4j on
                 // Maven Central, and the Scala/JLine/etc. deps on the Forge Maven. Point NFRT at all of them so the
                 // recompile compile-classpath can be resolved.
-                task.getAdditionalRepositories().addAll(java.util.List.of(
-                        "https://repo1.maven.org/maven2/",
-                        "https://libraries.minecraft.net/",
-                        "https://maven.minecraftforge.net/"
-                ));
             }
+            task.getAdditionalRepositories().addAll(additionalRepositories);
 
             Function<WorkflowArtifact, Provider<RegularFile>> artifactPathStrategy = artifact -> artifactsBuildDir.map(dir -> dir.file(artifactNamingStrategy.getFilename(artifact)));
 

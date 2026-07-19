@@ -174,10 +174,12 @@ contains only immutable values and groups:
 
 - identity: platform kind, loader version, Minecraft version;
 - artifact input: main dependency, userdev notation/classifier, installer notation;
+- NFRT requirement: standard, Forge legacy MCP, or Cleanroom 1.12.2 minimum capability;
 - Java profile: external tools Java and game runtime Java;
 - runtime profile: standard versus Cleanroom extra-path classpath layout;
 - native profile: vanilla extraction, Forge LWJGL 2 replacement, or Cleanroom
   classifier-on-runtime-classpath;
+- run profile: standard, Forge 1.12.2 legacy environment, or Cleanroom metadata-driven;
 - compatibility profile: FG2 cache properties, coremod discovery, splash workaround;
 - required repositories.
 

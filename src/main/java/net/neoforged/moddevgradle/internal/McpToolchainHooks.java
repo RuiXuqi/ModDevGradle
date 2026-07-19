@@ -23,6 +23,11 @@ public interface McpToolchainHooks {
     /** Configures native library dependencies for legacy versions (natives extraction). */
     default void configureNativeLibraries(Configuration nativeLibraries, DependencyFactory dependencyFactory, String minecraftVersion) {}
 
+    /** Returns whether client natives should use the legacy extraction configuration. */
+    default boolean usesLegacyNativesExtraction(String minecraftVersion) {
+        return true;
+    }
+
     /**
      * Returns {@code true} if the legacy Apple LWJGL2 native replacement is active for the given version on the
      * current platform. When active, {@code -XstartOnFirstThread} should NOT be added on macOS (the replacement

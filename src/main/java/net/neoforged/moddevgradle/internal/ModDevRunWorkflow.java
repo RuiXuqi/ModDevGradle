@@ -382,7 +382,8 @@ public class ModDevRunWorkflow {
                 setNamedAttribute(project, attributes, MinecraftDistribution.ATTRIBUTE, MinecraftDistribution.CLIENT);
                 setNamedAttribute(project, attributes, Usage.USAGE_ATTRIBUTE, Usage.JAVA_RUNTIME);
             });
-            if (versionCapabilities.legacyClasspath()) {
+            if (versionCapabilities.legacyClasspath()
+                    && McpToolchainHooks.get(project).usesLegacyNativesExtraction(versionCapabilities.minecraftVersion())) {
                 spec.getDependencies().add(project.getDependencyFactory()
                         .create("net.neoforged:minecraft-dependencies:" + versionCapabilities.minecraftVersion())
                         .capabilities(caps -> caps.requireCapability("net.neoforged:minecraft-dependencies-natives")));
@@ -393,7 +394,9 @@ public class ModDevRunWorkflow {
         var extractNativesTask = tasks.register(InternalModelHelper.nameOfRun(run, "extract", "natives"), ExtractNatives.class, task -> {
             task.setGroup(branding.internalTaskGroup());
             task.setDescription("Extracts native libraries for the " + run.getName() + " Minecraft run.");
-            task.getEnabledForRun().set(type.map(ModDevRunWorkflow::isClientRunType));
+            var usesLegacyNatives = McpToolchainHooks.get(project)
+                    .usesLegacyNativesExtraction(versionCapabilities.minecraftVersion());
+            task.getEnabledForRun().set(type.map(runType -> usesLegacyNatives && isClientRunType(runType)));
             task.onlyIf(ignored -> task.getEnabledForRun().get());
             task.getNativeLibraries().from(nativeLibraries);
             task.getOutputDirectory().set(nativesDirectory);
