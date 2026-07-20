@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import java.util.stream.Stream;
+import net.neoforged.moddevgradle.internal.RunClasspathLayout;
 import org.gradle.api.InvalidUserCodeException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,8 +34,9 @@ class McpPlatformResolverTest {
         assertThat(profile.neoFormRuntimeRequirement()).isEqualTo(new ResolvedMcpPlatform.MinimumNeoFormRuntime(
                 "Forge 1.12.2", "2.0.20", "2.0.27-legacy", "legacy MCP and Forge userdev3 support"));
         assertThat(profile.javaProfile()).isEqualTo(new ResolvedMcpPlatform.JavaProfile(8, 8, 0));
-        assertThat(profile.runtimeLayout()).isEqualTo(ResolvedMcpPlatform.RuntimeLayout.STANDARD);
+        assertThat(profile.runtimeLayout()).isEqualTo(RunClasspathLayout.STANDARD);
         assertThat(profile.nativeProfile()).isEqualTo(ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION);
+        assertThat(profile.userdevProfile()).isEqualTo(ResolvedMcpPlatform.UserdevProfile.standard());
         assertThat(profile.runProfile())
                 .isEqualTo(new ResolvedMcpPlatform.Forge1122RunProfile("net.minecraftforge", "14.23.5.2860"));
         assertThat(profile.compatibility()).isEqualTo(new ResolvedMcpPlatform.CompatibilityProfile(true, true, true));
@@ -64,9 +66,11 @@ class McpPlatformResolverTest {
                 "2.0.29-legacy",
                 "Cleanroom spec 2, patched-source recompilation, and SRG-to-MCP TSRG support"));
         assertThat(profile.javaProfile()).isEqualTo(new ResolvedMcpPlatform.JavaProfile(25, 25, 25));
-        assertThat(profile.runtimeLayout()).isEqualTo(ResolvedMcpPlatform.RuntimeLayout.CLEANROOM_EXTRA_PATH);
+        assertThat(profile.runtimeLayout()).isEqualTo(RunClasspathLayout.CLEANROOM_EXTRA_PATH);
         assertThat(profile.nativeProfile()).isEqualTo(ResolvedMcpPlatform.NativeProfile.CLEANROOM_LWJGL3_RUNTIME_CLASSPATH);
-        assertThat(profile.runProfile()).isEqualTo(new ResolvedMcpPlatform.CleanroomRunProfile());
+        assertThat(profile.userdevProfile())
+                .isEqualTo(ResolvedMcpPlatform.UserdevProfile.userdevAndInstaller(2, true));
+        assertThat(profile.runProfile()).isEqualTo(new ResolvedMcpPlatform.StandardRunProfile());
         assertThat(profile.compatibility()).isEqualTo(new ResolvedMcpPlatform.CompatibilityProfile(false, false, false));
         assertThat(profile.requiredRepositories()).containsExactly(
                 ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
@@ -151,34 +155,14 @@ class McpPlatformResolverTest {
                         "Cleanroom support"),
                 net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal.ofMinecraftVersion("1.12.2"),
                 new ResolvedMcpPlatform.JavaProfile(25, 25, 25),
-                ResolvedMcpPlatform.RuntimeLayout.CLEANROOM_EXTRA_PATH,
+                RunClasspathLayout.CLEANROOM_EXTRA_PATH,
                 ResolvedMcpPlatform.NativeProfile.CLEANROOM_LWJGL3_RUNTIME_CLASSPATH,
-                new ResolvedMcpPlatform.CleanroomRunProfile(),
+                ResolvedMcpPlatform.UserdevProfile.userdevAndInstaller(2, true),
+                new ResolvedMcpPlatform.StandardRunProfile(),
                 new ResolvedMcpPlatform.CompatibilityProfile(false, false, false),
                 List.of(ResolvedMcpPlatform.RequiredRepository.CLEANROOM_RELEASES),
                 MCP_MAPPINGS)))
                         .hasMessage("CLEANROOM requires loader artifacts");
-    }
-
-    @Test
-    void rejectsRunProfilesThatDoNotMatchThePlatform() {
-        var forgeProfile = resolver.resolve(request(null, FORGE_VERSION, null, null));
-
-        assertThat(assertThrows(IllegalArgumentException.class, () -> new ResolvedMcpPlatform(
-                forgeProfile.kind(),
-                forgeProfile.minecraftVersion(),
-                forgeProfile.loaderVersion(),
-                forgeProfile.artifacts(),
-                forgeProfile.neoFormRuntimeRequirement(),
-                forgeProfile.versionCapabilities(),
-                forgeProfile.javaProfile(),
-                forgeProfile.runtimeLayout(),
-                forgeProfile.nativeProfile(),
-                new ResolvedMcpPlatform.CleanroomRunProfile(),
-                forgeProfile.compatibility(),
-                forgeProfile.requiredRepositories(),
-                forgeProfile.mcpMappings())))
-                        .hasMessage("FORGE cannot use the Cleanroom run profile");
     }
 
     @Test
@@ -195,6 +179,7 @@ class McpPlatformResolverTest {
                 cleanroomProfile.javaProfile(),
                 cleanroomProfile.runtimeLayout(),
                 cleanroomProfile.nativeProfile(),
+                cleanroomProfile.userdevProfile(),
                 cleanroomProfile.runProfile(),
                 cleanroomProfile.compatibility(),
                 cleanroomProfile.requiredRepositories(),

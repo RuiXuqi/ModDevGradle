@@ -2,6 +2,7 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.List;
 import java.util.Objects;
+import net.neoforged.moddevgradle.internal.RunClasspathLayout;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.jetbrains.annotations.Nullable;
 
@@ -13,8 +14,9 @@ record ResolvedMcpPlatform(
         NeoFormRuntimeRequirement neoFormRuntimeRequirement,
         VersionCapabilitiesInternal versionCapabilities,
         JavaProfile javaProfile,
-        RuntimeLayout runtimeLayout,
+        RunClasspathLayout runtimeLayout,
         NativeProfile nativeProfile,
+        UserdevProfile userdevProfile,
         RunProfile runProfile,
         CompatibilityProfile compatibility,
         List<RequiredRepository> requiredRepositories,
@@ -29,6 +31,7 @@ record ResolvedMcpPlatform(
         Objects.requireNonNull(javaProfile, "javaProfile");
         Objects.requireNonNull(runtimeLayout, "runtimeLayout");
         Objects.requireNonNull(nativeProfile, "nativeProfile");
+        Objects.requireNonNull(userdevProfile, "userdevProfile");
         Objects.requireNonNull(runProfile, "runProfile");
         Objects.requireNonNull(compatibility, "compatibility");
         requiredRepositories = List.copyOf(requiredRepositories);
@@ -50,12 +53,6 @@ record ResolvedMcpPlatform(
                 && "1.12.2".equals(minecraftVersion)
                 && !(neoFormRuntimeRequirement instanceof MinimumNeoFormRuntime)) {
             throw new IllegalArgumentException(kind + " 1.12.2 requires a minimum NeoFormRuntime requirement");
-        }
-        if (kind == Kind.CLEANROOM && !(runProfile instanceof CleanroomRunProfile)) {
-            throw new IllegalArgumentException("CLEANROOM requires the Cleanroom run profile");
-        }
-        if (runProfile instanceof CleanroomRunProfile && kind != Kind.CLEANROOM) {
-            throw new IllegalArgumentException(kind + " cannot use the Cleanroom run profile");
         }
         if (runProfile instanceof Forge1122RunProfile
                 && (kind == Kind.CLEANROOM || kind == Kind.VANILLA_MCP || !"1.12.2".equals(minecraftVersion))) {
@@ -124,18 +121,57 @@ record ResolvedMcpPlatform(
         }
     }
 
-    enum RuntimeLayout {
-        STANDARD,
-        CLEANROOM_EXTRA_PATH
-    }
-
     enum NativeProfile {
         VANILLA_EXTRACTION,
         LEGACY_LWJGL2_EXTRACTION,
-        CLEANROOM_LWJGL3_RUNTIME_CLASSPATH
+        CLEANROOM_LWJGL3_RUNTIME_CLASSPATH;
+
+        boolean configuresLegacyLwjgl2Natives() {
+            return this == LEGACY_LWJGL2_EXTRACTION;
+        }
+
+        boolean usesLegacyNativesExtraction() {
+            return this != CLEANROOM_LWJGL3_RUNTIME_CLASSPATH;
+        }
     }
 
-    sealed interface RunProfile permits StandardRunProfile, Forge1122RunProfile, CleanroomRunProfile {}
+    enum UserdevMetadataSource {
+        STANDARD,
+        USERDEV_AND_INSTALLER
+    }
+
+    record UserdevProfile(
+            UserdevMetadataSource metadataSource,
+            @Nullable Integer specificationVersion,
+            boolean suppliesRunEnvironment) {
+        UserdevProfile {
+            Objects.requireNonNull(metadataSource, "metadataSource");
+            if (metadataSource == UserdevMetadataSource.USERDEV_AND_INSTALLER) {
+                if (specificationVersion == null || specificationVersion <= 0) {
+                    throw new IllegalArgumentException("Userdev and installer metadata requires a positive spec version");
+                }
+            } else if (specificationVersion != null) {
+                throw new IllegalArgumentException("Standard userdev metadata cannot declare a spec version");
+            }
+        }
+
+        static UserdevProfile standard() {
+            return new UserdevProfile(UserdevMetadataSource.STANDARD, null, false);
+        }
+
+        static UserdevProfile userdevAndInstaller(int specificationVersion, boolean suppliesRunEnvironment) {
+            return new UserdevProfile(
+                    UserdevMetadataSource.USERDEV_AND_INSTALLER,
+                    specificationVersion,
+                    suppliesRunEnvironment);
+        }
+
+        boolean usesInstallerMetadata() {
+            return metadataSource == UserdevMetadataSource.USERDEV_AND_INSTALLER;
+        }
+    }
+
+    sealed interface RunProfile permits StandardRunProfile, Forge1122RunProfile {}
 
     record StandardRunProfile() implements RunProfile {}
 
@@ -145,8 +181,6 @@ record ResolvedMcpPlatform(
             Objects.requireNonNull(forgeVersion, "forgeVersion");
         }
     }
-
-    record CleanroomRunProfile() implements RunProfile {}
 
     record CompatibilityProfile(
             boolean forgeGradle2CacheEnabled,

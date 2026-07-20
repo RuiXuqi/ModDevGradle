@@ -22,6 +22,10 @@ mcpForge {
         cleanroomVersion = '0.5.17-alpha'
         mcpMappings = 'de.oceanlabs.mcp:mcp_stable:39-1.12@zip'
     }
+    runs {
+        client { client() }
+        server { server() }
+    }
     mods {
         cleanroomtest {
             sourceSet(sourceSets.main)
@@ -30,12 +34,18 @@ mcpForge {
 }
 
 def reobfJar = tasks.named('reobfJar')
+def clientLaunchScript = tasks.named('createClientLaunchScript')
+def serverLaunchScript = tasks.named('createServerLaunchScript')
+def modDevDirectory = layout.buildDirectory.dir('moddev')
+def mainOutput = sourceSets.main.output
+def mainClassesDirectory = sourceSets.main.java.destinationDirectory
+def mainResourcesDirectory = layout.buildDirectory.dir('resources/main')
 
 tasks.register('verifyReobfJar') {
     dependsOn reobfJar
     inputs.file(reobfJar.flatMap { it.archiveFile })
     doLast {
-        def jarFile = reobfJar.get().archiveFile.get().asFile
+        def jarFile = inputs.files.singleFile
         def classBytes = new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
             zip.getInputStream(zip.getEntry('cleanroomtest/CleanroomTestMod.class')).bytes
         }
@@ -44,6 +54,79 @@ tasks.register('verifyReobfJar') {
     }
 }
 
+tasks.register('verifyRunLayout') {
+    dependsOn clientLaunchScript, serverLaunchScript
+    inputs.files(clientLaunchScript, serverLaunchScript)
+    inputs.files(mainOutput)
+    doLast {
+        def expectedOutputs = [
+            mainClassesDirectory.get().asFile,
+            mainResourcesDirectory.get().asFile
+        ] as Set
+        assert mainOutput.files == expectedOutputs:
+            'Cleanroom discovery requires distinct classes and resources output directories'
+
+        def outputDirectory = modDevDirectory.get().asFile
+        ['client', 'server'].each { runName ->
+            def classpathText = new File(outputDirectory, "${runName}RunClasspath.txt").getText(java.nio.charset.Charset.defaultCharset().name())
+            def classpathArgument = classpathText.readLines()[1]
+            if (classpathArgument.startsWith('"') && classpathArgument.endsWith('"')) {
+                classpathArgument = classpathArgument.substring(1, classpathArgument.length() - 1)
+            }
+            def classpathFiles = classpathArgument
+                .replace('\\\\', '\\')
+                .split(java.util.regex.Pattern.quote(File.pathSeparator))
+                .collect { new File(it) }
+            def runtimeJarNames = classpathFiles.findAll { it.name.endsWith('.jar') }.collect { it.name } as Set
+            def scriptFile = new File(outputDirectory, "run${runName.capitalize()}.cmd")
+            if (!scriptFile.isFile()) {
+                scriptFile = new File(outputDirectory, "run${runName.capitalize()}.sh")
+            }
+            def scriptText = scriptFile.getText('UTF-8')
+            def count = { String value -> scriptText.split(java.util.regex.Pattern.quote(value), -1).length - 1 }
+
+            assert count('-Dcrl.dev.extrapath=') == 1: "${runName} script must define crl.dev.extrapath exactly once"
+            assert !scriptText.contains('-Dfml.modFolders='): "${runName} script must not use fml.modFolders"
+            mainOutput.files.each { output ->
+                def outputPath = output.absolutePath
+                def escapedOutputPath = outputPath.replace('\\', '\\\\')
+                assert !classpathText.contains(escapedOutputPath): "${outputPath} remained on the ${runName} system classpath"
+                assert count(outputPath) == 1: "${outputPath} must appear once in the ${runName} discovery path"
+            }
+
+            def nativeJarNames = runtimeJarNames.findAll { it ==~ /lwjgl(?:-[a-z0-9]+)*-3\.4\.1-natives-.+\.jar/ } as Set
+            assert nativeJarNames.collect { it.replaceFirst(/-3\.4\.1-natives-.+\.jar$/, '') } as Set == [
+                'lwjgl', 'lwjgl-glfw', 'lwjgl-jemalloc', 'lwjgl-openal', 'lwjgl-opengl', 'lwjgl-stb', 'lwjgl-tinyfd'
+            ] as Set: "${runName} must contain one native for every Cleanroom LWJGL module"
+            assert nativeJarNames.collect { (it =~ /-3\.4\.1-(natives-.+)\.jar/)[0][1] }.toSet().size() == 1:
+                "${runName} must use one native classifier for the current platform"
+
+            def obsoleteJarNames = runtimeJarNames.findAll {
+                it ==~ /lwjgl-2\..*/ ||
+                    it.startsWith('lwjgl-platform-') ||
+                    it.startsWith('lwjgl_util-') ||
+                    it.startsWith('netty-all-') ||
+                    it ==~ /oshi-core-[0-9].*/ ||
+                    it.startsWith('icu4j-core-mojang-')
+            }
+            assert obsoleteJarNames.empty: "${runName} retained obsolete Forge libraries: ${obsoleteJarNames}"
+
+            def paulscodeJarNames = runtimeJarNames.findAll {
+                it ==~ /(codecjorbis|codecwav|libraryjavasound|librarylwjglopenal|soundsystem)-.+\.jar/
+            } as Set
+            assert paulscodeJarNames.size() == 5: "${runName} must retain all five Paulscode audio libraries"
+
+            def mixinProviders = classpathFiles.findAll { file ->
+                file.name.endsWith('.jar') && new java.util.zip.ZipFile(file).withCloseable { zip ->
+                    zip.getEntry('org/spongepowered/asm/launch/MixinBootstrap.class') != null
+                }
+            }
+            assert mixinProviders*.name.any { it.startsWith('sponge-mixin-') }:
+                "${runName} must retain the dedicated SpongePowered Mixin provider"
+        }
+    }
+}
+
 tasks.named('check') {
-    dependsOn 'verifyReobfJar'
+    dependsOn 'verifyReobfJar', 'verifyRunLayout'
 }

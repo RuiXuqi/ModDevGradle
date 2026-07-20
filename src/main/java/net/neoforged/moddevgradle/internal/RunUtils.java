@@ -1,7 +1,6 @@
 package net.neoforged.moddevgradle.internal;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
@@ -26,11 +24,13 @@ import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.Project;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.Directory;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.Classpath;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Nested;
@@ -211,9 +211,29 @@ final class RunUtils {
     }
 
     public static ModFoldersProvider getGradleModFoldersProvider(Project project, Provider<Set<ModModel>> modsProvider, Provider<ModModel> testedMod) {
+        return getGradleModFoldersProvider(project, modsProvider, testedMod, RunClasspathLayout.STANDARD);
+    }
+
+    public static ModFoldersProvider getGradleModFoldersProvider(Project project,
+            Provider<Set<ModModel>> modsProvider,
+            Provider<ModModel> testedMod,
+            RunClasspathLayout layout) {
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(getModFoldersForGradle(project, modsProvider, testedMod));
+        modFoldersProvider.getLayout().set(layout);
         return modFoldersProvider;
+    }
+
+    public static FileCollection getLaunchClasspath(Project project,
+            Provider<SourceSet> sourceSet,
+            ModFoldersProvider modFoldersProvider) {
+        var runtimeClasspath = project.files(sourceSet.map(SourceSet::getRuntimeClasspath));
+        if (!modFoldersProvider.getLayout().get().excludesModOutputs()) {
+            return runtimeClasspath;
+        }
+        return runtimeClasspath.filter(file -> !modFoldersProvider.partition(List.of(file.toPath()))
+                .launchClasspath()
+                .isEmpty());
     }
 
     public static Project findSourceSetProject(Project someProject, SourceSet sourceSet) {
@@ -307,6 +327,7 @@ final class RunUtils {
 abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     @Inject
     public ModFoldersProvider() {
+        getLayout().convention(RunClasspathLayout.STANDARD);
         var classesArgument = getModFolders().map(map -> map.entrySet().stream()
                 .<String>mapMulti((entry, output) -> {
                     for (var directory : entry.getValue().getFolders()) {
@@ -321,12 +342,39 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     @Nested
     abstract MapProperty<String, ModFolder> getModFolders();
 
+    @Input
+    abstract Property<RunClasspathLayout> getLayout();
+
     @Internal
     abstract Property<String> getClassesArgument();
 
     @Internal
+    Provider<Set<Path>> getFolderPaths() {
+        return getModFolderPaths().map(map -> map.values().stream()
+                .flatMap(List::stream)
+                .collect(Collectors.toUnmodifiableSet()));
+    }
+
+    @Internal
+    Provider<Map<String, List<Path>>> getModFolderPaths() {
+        return getModFolders().map(map -> {
+            var result = new LinkedHashMap<String, List<Path>>();
+            map.forEach((modName, folder) -> result.put(
+                    modName,
+                    folder.getFolders().getFiles().stream()
+                            .map(file -> file.toPath().toAbsolutePath().normalize())
+                            .toList()));
+            return Map.copyOf(result);
+        });
+    }
+
+    RunClasspathPartition partition(Iterable<Path> runtimeClasspath) {
+        return RunClasspathPartition.create(getLayout().get(), runtimeClasspath, getModFolderPaths().get());
+    }
+
+    @Internal
     public String getArgument() {
-        return "-Dfml.modFolders=%s".formatted(getClassesArgument().get());
+        return partition(List.of()).discoveryArgument();
     }
 
     @Override

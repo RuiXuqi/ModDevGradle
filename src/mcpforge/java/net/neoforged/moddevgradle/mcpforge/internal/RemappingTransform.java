@@ -2,7 +2,6 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.io.IOException;
 import javax.inject.Inject;
-
 import net.neoforged.moddevgradle.internal.utils.FileUtils;
 import net.neoforged.moddevgradle.legacyforge.tasks.RemapOperation;
 import org.gradle.api.artifacts.transform.InputArtifact;
@@ -22,7 +21,6 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.process.ExecOperations;
 
 public abstract class RemappingTransform implements TransformAction<RemappingTransform.Parameters> {
-
     @InputArtifact
     @PathSensitive(PathSensitivity.NONE)
     public abstract Provider<FileSystemLocation> getInputArtifact();
@@ -56,7 +54,8 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
             // provider (mixinProvider DSL) is exempt. Without stripping, the old @Inject (no `order` member) shadows
             // MixinBooter 10.7's on the compile classpath.
             if (mappedFile.isFile() && FileUtils.containsSpongePowered(mappedFile)
-                    && !getParameters().getMixinProviders().getFiles().contains(inputFile)) {
+                    && !getParameters().getMixinProviders().getFiles().contains(inputFile)
+                    && !FileUtils.isDedicatedSpongePoweredProvider(mappedFile)) {
                 FileUtils.stripSpongePowered(mappedFile);
             }
         } catch (IOException e) {
@@ -72,10 +71,9 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
         @PathSensitive(PathSensitivity.NONE)
         ConfigurableFileCollection getMinecraftDependencies();
 
-        /** Jars that ARE the declared Mixin provider (via the {@code mixinProvider} DSL) — exempt from sponge-strip. */
+        /** Jars declared via {@code mixinProvider}; exempt from sponge-strip. */
         @InputFiles
         @PathSensitive(PathSensitivity.NONE)
         ConfigurableFileCollection getMixinProviders();
     }
 }
-

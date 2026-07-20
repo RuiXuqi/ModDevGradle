@@ -17,9 +17,19 @@ import org.gradle.api.model.ObjectFactory;
 /** Adds the classifier variants consumed by the shared MCP workflow to Cleanroom's Maven module. */
 // Deliberately not cacheable: Gradle 8.9 cannot restore this rule's repository-resource result from md-rule.bin.
 public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
+    private final NativePlatform platform;
+    private final int expectedUserdevSpec;
+
     @Inject
-    public CleanroomMetadataTransform(ObjectFactory objects, RepositoryResourceAccessor repositoryResourceAccessor) {
+    public CleanroomMetadataTransform(
+            ObjectFactory objects,
+            RepositoryResourceAccessor repositoryResourceAccessor,
+            String operatingSystem,
+            String architecture,
+            int expectedUserdevSpec) {
         super(objects, repositoryResourceAccessor);
+        platform = NativePlatform.from(operatingSystem, architecture);
+        this.expectedUserdevSpec = expectedUserdevSpec;
     }
 
     @Override
@@ -27,14 +37,21 @@ public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
         var userdevPath = createPath(context, "userdev", "jar");
         var installerPath = createPath(context, "installer", "jar");
         var userdev = CleanroomMetadata.parseUserdev(readTextFromJar(userdevPath, "config.json"));
+        if (userdev.spec() != expectedUserdevSpec) {
+            throw new IllegalStateException("Cleanroom userdev spec " + userdev.spec()
+                    + " does not match the resolved platform profile spec " + expectedUserdevSpec);
+        }
         var installer = CleanroomMetadata.parseInstaller(readTextFromJar(installerPath, "version.json"));
         if (installer.libraries().isEmpty()) {
             throw new IllegalStateException("Cleanroom installer contains no libraries: " + installerPath);
         }
-        adaptWithMetadata(context, userdev);
+        adaptWithMetadata(context, userdev, installer);
     }
 
-    private void adaptWithMetadata(ComponentMetadataContext context, CleanroomMetadata.Userdev userdev) {
+    private void adaptWithMetadata(
+            ComponentMetadataContext context,
+            CleanroomMetadata.Userdev userdev,
+            CleanroomMetadata.Installer installer) {
         var details = context.getDetails();
         var id = details.getId();
         var userdevJarName = id.getName() + "-" + id.getVersion() + "-userdev.jar";
@@ -48,13 +65,10 @@ public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
             variant.withCapabilities(capabilities -> capabilities.addCapability("net.neoforged", "neoforge-moddev-config", id.getVersion()));
         });
 
-        Action<DirectDependenciesMetadata> runtimeDependencies = dependencies -> {
-            for (var library : userdev.libraries()) {
-                dependencies.add(library);
-            }
-        };
+        var runtimeSelection = CleanroomRuntimeLibrarySelector.selectRuntime(userdev, installer, platform);
+        Action<DirectDependenciesMetadata> runtimeDependencies = dependencies -> addSelectedLibraries(dependencies, runtimeSelection, true);
         Action<DirectDependenciesMetadata> compileDependencies = dependencies -> {
-            runtimeDependencies.execute(dependencies);
+            addSelectedLibraries(dependencies, runtimeSelection, false);
             dependencies.add("com.cleanroommc:lwjglx:1.0.0");
         };
 
@@ -91,6 +105,28 @@ public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
         });
 
         disableImplicitVariants(context);
+    }
+
+    private static void addLwjglDependency(
+            DirectDependenciesMetadata dependencies,
+            CleanroomRuntimeLibrarySelector.NativeDependency library,
+            boolean includeNative) {
+        var variantName = CleanroomLwjglMetadataRule.variantName(
+                library.baseClassifier(), includeNative ? library.classifier() : null);
+        dependencies.add(library.baseNotation(), dependency -> dependency.attributes(
+                attributes -> attributes.attribute(CleanroomLwjglMetadataRule.VARIANT_ATTRIBUTE, variantName)));
+    }
+
+    private static void addSelectedLibraries(
+            DirectDependenciesMetadata dependencies,
+            CleanroomRuntimeLibrarySelector.RuntimeSelection selection,
+            boolean includeNatives) {
+        for (var library : selection.normalLibraries()) {
+            dependencies.add(library);
+        }
+        for (var nativeLibrary : selection.nativeLibraries()) {
+            addLwjglDependency(dependencies, nativeLibrary, includeNatives);
+        }
     }
 
     private void addLibraryVariant(

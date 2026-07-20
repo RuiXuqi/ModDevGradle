@@ -1,6 +1,7 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.ArrayList;
+import net.neoforged.moddevgradle.internal.RunClasspathLayout;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,9 +38,10 @@ final class Cleanroom1122PlatformAdapter implements McpPlatformAdapter {
                         "Cleanroom spec 2, patched-source recompilation, and SRG-to-MCP TSRG support"),
                 versionCapabilities,
                 new ResolvedMcpPlatform.JavaProfile(25, 25, 25),
-                ResolvedMcpPlatform.RuntimeLayout.CLEANROOM_EXTRA_PATH,
+                RunClasspathLayout.CLEANROOM_EXTRA_PATH,
                 ResolvedMcpPlatform.NativeProfile.CLEANROOM_LWJGL3_RUNTIME_CLASSPATH,
-                new ResolvedMcpPlatform.CleanroomRunProfile(),
+                ResolvedMcpPlatform.UserdevProfile.userdevAndInstaller(2, true),
+                new ResolvedMcpPlatform.StandardRunProfile(),
                 new ResolvedMcpPlatform.CompatibilityProfile(false, false, false),
                 repositories,
                 mcpMappings);

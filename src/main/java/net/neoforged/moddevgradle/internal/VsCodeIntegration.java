@@ -1,17 +1,26 @@
 package net.neoforged.moddevgradle.internal;
 
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import net.neoforged.moddevgradle.dsl.RunModel;
 import net.neoforged.vsclc.BatchedLaunchWriter;
 import net.neoforged.vsclc.attribute.ConsoleType;
+import net.neoforged.vsclc.attribute.LocatorPathLike;
 import net.neoforged.vsclc.attribute.PathLike;
 import net.neoforged.vsclc.attribute.ShortCmdBehaviour;
 import net.neoforged.vsclc.writer.WritingMode;
 import org.gradle.api.Project;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.jvm.toolchain.JavaLauncher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,39 +36,52 @@ final class VsCodeIntegration extends EclipseIntegration {
 
     @Override
     public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
-            Iterable<RunModel> runs) {
+            Iterable<RunModel> runs,
+            RunClasspathLayout layout,
+            Provider<JavaLauncher> runtimeLauncher) {
         // Set up runs if running under buildship and in VS Code
         project.afterEvaluate(ignored -> {
             var launchWriter = new BatchedLaunchWriter(WritingMode.MODIFY_CURRENT);
+            var javaExecutables = new LinkedHashMap<LaunchIdentity, String>();
+            var javaExecutable = runtimeLauncher.get().getExecutablePath().getAsFile().getAbsolutePath();
+            var eclipseProjectName = Objects.requireNonNullElse(eclipseModel.getProject().getName(), project.getName());
 
             for (var run : runs) {
                 var prepareTask = prepareRunTasks.get(run).get();
-                addVscodeLaunchConfiguration(project, run, prepareTask, launchWriter);
+                var runIdeName = run.getIdeName().get();
+                var configurationName = configurationName(runIdeName, eclipseProjectName);
+                if (addVscodeLaunchConfiguration(
+                        project, run, prepareTask, launchWriter, layout, configurationName, eclipseProjectName)) {
+                    javaExecutables.put(new LaunchIdentity(configurationName, eclipseProjectName), javaExecutable);
+                }
             }
 
             try {
                 launchWriter.writeToLatestJson(project.getRootDir().toPath());
+                setJavaExecutables(
+                        project.getRootDir().toPath().resolve(".vscode/launch.json"),
+                        javaExecutables);
             } catch (final IOException e) {
                 throw new RuntimeException("Failed to write VSCode launch files", e);
             }
         });
     }
 
-    private void addVscodeLaunchConfiguration(Project project,
+    private boolean addVscodeLaunchConfiguration(Project project,
             RunModel run,
             PrepareRun prepareTask,
-            BatchedLaunchWriter launchWriter) {
+            BatchedLaunchWriter launchWriter,
+            RunClasspathLayout layout,
+            String configurationName,
+            String eclipseProjectName) {
         if (!prepareTask.getEnabled()) {
             LOG.info("Not creating VSCode run {} since its prepare task {} is disabled", run, prepareTask);
-            return;
+            return false;
         }
         if (!shouldGenerateConfigFor(run)) {
             LOG.info("Not creating VSCode run {} since it's explicitly disabled", run);
-            return;
+            return false;
         }
-
-        var runIdeName = run.getIdeName().get();
-        var eclipseProjectName = Objects.requireNonNullElse(eclipseModel.getProject().getName(), project.getName());
 
         // If the user wants to run tasks before the actual execution, we attach them to autoBuildTasks
         // Missing proper support - https://github.com/microsoft/vscode-java-debug/issues/1106
@@ -67,10 +89,15 @@ final class VsCodeIntegration extends EclipseIntegration {
             eclipseModel.autoBuildTasks(run.getTasksBefore().toArray());
         }
 
-        var modFoldersProvider = getModFoldersProvider(project, run.getLoadedMods(), null);
-        launchWriter.createGroup("Mod Development - " + project.getName(), WritingMode.REMOVE_EXISTING)
+        var modFoldersProvider = layout.excludesModOutputs()
+                ? RunUtils.getGradleModFoldersProvider(project, run.getLoadedMods(), null, layout)
+                : getModFoldersProvider(project, run.getLoadedMods(), null, layout);
+        if (layout.excludesModOutputs()) {
+            eclipseModel.autoBuildTasks(project.getTasks().named(run.getSourceSet().get().getClassesTaskName()));
+        }
+        var configuration = launchWriter.createGroup("Mod Development - " + eclipseProjectName, WritingMode.REMOVE_EXISTING)
                 .createLaunchConfiguration()
-                .withName(runIdeName)
+                .withName(configurationName)
                 .withProjectName(eclipseProjectName)
                 .withArguments(List.of(RunUtils.getArgFileParameter(prepareTask.getProgramArgsFile().get())))
                 .withAdditionalJvmArgs(List.of(RunUtils.getArgFileParameter(prepareTask.getVmArgsFile().get()),
@@ -80,5 +107,52 @@ final class VsCodeIntegration extends EclipseIntegration {
                 .withShortenCommandLine(ShortCmdBehaviour.NONE)
                 .withConsoleType(ConsoleType.INTERNAL_CONSOLE)
                 .withCurrentWorkingDirectory(PathLike.ofNio(run.getGameDirectory().get().getAsFile().toPath()));
+        if (layout.excludesModOutputs()) {
+            configuration.withClassPathsOverride(RunUtils.getLaunchClasspath(
+                    project,
+                    run.getSourceSet(),
+                    modFoldersProvider)
+                    .getFiles().stream()
+                    .map(file -> LocatorPathLike.ofNio(file.toPath()))
+                    .toList());
+        }
+        return true;
     }
+
+    static String configurationName(String runIdeName, String projectName) {
+        var projectPrefix = projectName + " - ";
+        return runIdeName.startsWith(projectPrefix) ? runIdeName : projectPrefix + runIdeName;
+    }
+
+    static void setJavaExecutables(Path launchJson, Map<LaunchIdentity, String> javaExecutables) throws IOException {
+        if (javaExecutables.isEmpty()) {
+            return;
+        }
+
+        final com.google.gson.JsonObject root;
+        try (var reader = Files.newBufferedReader(launchJson, StandardCharsets.UTF_8)) {
+            root = JsonParser.parseReader(reader).getAsJsonObject();
+        }
+        var configurations = root.getAsJsonArray("configurations");
+        if (configurations == null) {
+            throw new IOException("VS Code launch file has no configurations array: " + launchJson);
+        }
+        for (var element : configurations) {
+            var configuration = element.getAsJsonObject();
+            var name = configuration.get("name");
+            var projectName = configuration.get("projectName");
+            if (name == null || projectName == null) {
+                continue;
+            }
+            var javaExecutable = javaExecutables.get(new LaunchIdentity(name.getAsString(), projectName.getAsString()));
+            if (javaExecutable != null) {
+                configuration.addProperty("javaExec", javaExecutable);
+            }
+        }
+
+        var json = new GsonBuilder().setPrettyPrinting().create().toJson(root) + System.lineSeparator();
+        Files.writeString(launchJson, json, StandardCharsets.UTF_8);
+    }
+
+    record LaunchIdentity(String name, String projectName) {}
 }

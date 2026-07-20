@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
+import net.neoforged.moddevgradle.dsl.InternalModelHelper;
 import net.neoforged.moddevgradle.dsl.ModModel;
 import net.neoforged.moddevgradle.dsl.RunModel;
 import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
@@ -26,11 +27,13 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.internal.DefaultTaskExecutionRequest;
+import org.gradle.jvm.toolchain.JavaLauncher;
 import org.gradle.plugins.ide.idea.IdeaPlugin;
 import org.gradle.plugins.ide.idea.model.IdeaModel;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.gradle.ext.Application;
 import org.jetbrains.gradle.ext.BeforeRunTask;
+import org.jetbrains.gradle.ext.Gradle;
 import org.jetbrains.gradle.ext.IdeaExtPlugin;
 import org.jetbrains.gradle.ext.JUnit;
 import org.jetbrains.gradle.ext.ModuleRef;
@@ -81,7 +84,10 @@ final class IntelliJIntegration extends IdeIntegration {
     }
 
     @Override
-    public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks, Iterable<RunModel> runs) {
+    public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
+            Iterable<RunModel> runs,
+            RunClasspathLayout layout,
+            Provider<JavaLauncher> runtimeLauncher) {
         // IDEA Sync has no real notion of tasks or providers or similar
         project.afterEvaluate(ignored -> {
 
@@ -102,7 +108,7 @@ final class IntelliJIntegration extends IdeIntegration {
                         LOG.info("Not creating IntelliJ run {} since it's explicitly disabled", run);
                         continue;
                     }
-                    addIntelliJRunConfiguration(project, runConfigurations, outputDirectory, run, prepareTask);
+                    addIntelliJRunConfiguration(project, runConfigurations, outputDirectory, run, prepareTask, layout);
                 }
             }
         });
@@ -175,7 +181,13 @@ final class IntelliJIntegration extends IdeIntegration {
             RunConfigurationContainer runConfigurations,
             @Nullable Function<Project, File> outputDirectory,
             RunModel run,
-            PrepareRun prepareTask) {
+            PrepareRun prepareTask,
+            RunClasspathLayout layout) {
+        if (layout.excludesModOutputs()) {
+            runConfigurations.add(createCleanroomGradleRunConfiguration(project, run));
+            return;
+        }
+
         var appRun = new ExtendedApplication(run.getIdeName().get(), project, getExtraIntelijRunProperties(run));
         var sourceSets = ExtensionUtils.getSourceSets(project);
         var sourceSet = run.getSourceSet().get();
@@ -185,7 +197,7 @@ final class IntelliJIntegration extends IdeIntegration {
         }
         appRun.setModuleName(getIntellijModuleName(project, sourceSet));
         appRun.setWorkingDirectory(run.getGameDirectory().get().getAsFile().getAbsolutePath());
-        var modFoldersProvider = getModFoldersProvider(project, outputDirectory, run.getLoadedMods(), null);
+        var modFoldersProvider = getModFoldersProvider(project, outputDirectory, run.getLoadedMods(), null, layout);
         appRun.setEnvs(RunUtils.replaceModClassesEnv(run, modFoldersProvider));
         appRun.setJvmArgs(
                 RunUtils.escapeJvmArg(RunUtils.getArgFileParameter(prepareTask.getVmArgsFile().get()))
@@ -220,6 +232,13 @@ final class IntelliJIntegration extends IdeIntegration {
         runConfigurations.add(appRun);
     }
 
+    static Gradle createCleanroomGradleRunConfiguration(Project project, RunModel run) {
+        var gradleRun = new ExtendedGradle(run.getIdeName().get(), getExtraIntelijRunProperties(run));
+        gradleRun.setProject(project);
+        gradleRun.setTaskNames(List.of(InternalModelHelper.nameOfRun(run, "run", "")));
+        return gradleRun;
+    }
+
     private static String buildRelativePath(Provider<RegularFile> file, File workingDirectory) {
         return workingDirectory.toPath().relativize(file.get().getAsFile().toPath()).toString().replace("\\", "/");
     }
@@ -233,6 +252,14 @@ final class IntelliJIntegration extends IdeIntegration {
             @Nullable Function<Project, File> outputDirectory,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod) {
+        return getModFoldersProvider(project, outputDirectory, modsProvider, testedMod, RunClasspathLayout.STANDARD);
+    }
+
+    private static ModFoldersProvider getModFoldersProvider(Project project,
+            @Nullable Function<Project, File> outputDirectory,
+            Provider<Set<ModModel>> modsProvider,
+            @Nullable Provider<ModModel> testedMod,
+            RunClasspathLayout layout) {
         Provider<Map<String, ModFolder>> folders;
         if (outputDirectory != null) {
             folders = RunUtils.buildModFolders(project, modsProvider, testedMod, (sourceSet, output) -> {
@@ -245,6 +272,7 @@ final class IntelliJIntegration extends IdeIntegration {
 
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(folders);
+        modFoldersProvider.getLayout().set(layout);
         return modFoldersProvider;
     }
 
@@ -293,6 +321,23 @@ final class IntelliJIntegration extends IdeIntegration {
             var m = (Map<String, Object>) super.toMap();
             m.putAll(extraProperties);
             return m;
+        }
+    }
+
+    private static class ExtendedGradle extends Gradle {
+        private final Map<String, Object> extraProperties;
+
+        public ExtendedGradle(String name, Map<String, Object> extraProperties) {
+            super(name);
+            this.extraProperties = extraProperties;
+        }
+
+        @Override
+        public Map<String, ?> toMap() {
+            @SuppressWarnings("unchecked")
+            var result = (Map<String, Object>) super.toMap();
+            result.putAll(extraProperties);
+            return result;
         }
     }
 }

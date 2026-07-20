@@ -13,6 +13,7 @@ import org.gradle.api.file.Directory;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.jvm.toolchain.JavaLauncher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -89,7 +90,10 @@ public sealed abstract class IdeIntegration permits IntelliJIntegration, Eclipse
         ideSyncTask.configure(ideSyncTask -> ideSyncTask.dependsOn(task));
     }
 
-    void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks, Iterable<RunModel> runs) {}
+    void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
+            Iterable<RunModel> runs,
+            RunClasspathLayout layout,
+            Provider<JavaLauncher> runtimeLauncher) {}
 
     void configureTesting(Provider<Set<ModModel>> loadedMods,
             Provider<ModModel> testedMod,

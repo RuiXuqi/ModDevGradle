@@ -1,15 +1,21 @@
 package net.neoforged.moddevgradle.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.gradle.api.plugins.JavaPlugin;
+import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import java.nio.file.Path;
-import java.util.List;
 
 class RunUtilsTest {
     @ParameterizedTest
@@ -40,4 +46,69 @@ class RunUtilsTest {
 
         assertEquals(List.of("-Done=1", "two words", "escaped\\path"), RunUtils.readArgFile(argFile.toFile()));
     }
+
+    @Test
+    void standardLayoutKeepsTheRuntimeClasspath(@TempDir Path tempDir) {
+        var fixture = createLayoutFixture(tempDir, RunClasspathLayout.STANDARD);
+
+        assertThat(fixture.launchClasspath().getFiles()).containsExactlyInAnyOrderElementsOf(fixture.runtimeFiles());
+        assertThat(fixture.modFolders().getArgument())
+                .isEqualTo("-Dfml.modFolders=test%%" + fixture.modClasses().getAbsolutePath()
+                        + File.pathSeparator + "test%%" + fixture.modResources().getAbsolutePath());
+    }
+
+    @Test
+    void cleanroomLayoutSeparatesOnlyKnownModOutputs(@TempDir Path tempDir) {
+        var fixture = createLayoutFixture(tempDir, RunClasspathLayout.CLEANROOM_EXTRA_PATH);
+
+        assertThat(fixture.launchClasspath().getFiles())
+                .containsExactlyInAnyOrder(fixture.dependencyJar(), fixture.unrelatedDirectory())
+                .doesNotContain(fixture.modClasses(), fixture.modResources());
+        assertThat(fixture.modFolders().getArgument())
+                .isEqualTo("-Dcrl.dev.extrapath=" + List.of(fixture.modClasses(), fixture.modResources()).stream()
+                        .map(File::getAbsolutePath)
+                        .sorted()
+                        .collect(java.util.stream.Collectors.joining(File.pathSeparator)));
+    }
+
+    private static LayoutFixture createLayoutFixture(Path tempDir, RunClasspathLayout layout) {
+        var project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
+        project.getPlugins().apply(JavaPlugin.class);
+        var sourceSet = project.getExtensions().getByType(SourceSetContainer.class).getByName("main");
+
+        var modClasses = tempDir.resolve("mod-classes").toFile();
+        var modResources = tempDir.resolve("mod-resources").toFile();
+        var unrelatedDirectory = tempDir.resolve("unrelated-directory-dependency").toFile();
+        var dependencyJar = tempDir.resolve("dependency.jar").toFile();
+        var runtimeFiles = List.of(modClasses, modResources, unrelatedDirectory, dependencyJar);
+        sourceSet.setRuntimeClasspath(project.files(runtimeFiles));
+
+        var modFolder = project.getObjects().newInstance(ModFolder.class);
+        modFolder.getFolders().from(modClasses, modResources);
+        var modFolders = project.getObjects().newInstance(ModFoldersProvider.class);
+        modFolders.getModFolders().set(Map.of("test", modFolder));
+        modFolders.getLayout().set(layout);
+
+        var launchClasspath = RunUtils.getLaunchClasspath(
+                project,
+                project.provider(() -> sourceSet),
+                modFolders);
+        return new LayoutFixture(
+                runtimeFiles,
+                modClasses,
+                modResources,
+                unrelatedDirectory,
+                dependencyJar,
+                modFolders,
+                launchClasspath);
+    }
+
+    private record LayoutFixture(
+            List<File> runtimeFiles,
+            File modClasses,
+            File modResources,
+            File unrelatedDirectory,
+            File dependencyJar,
+            ModFoldersProvider modFolders,
+            org.gradle.api.file.FileCollection launchClasspath) {}
 }

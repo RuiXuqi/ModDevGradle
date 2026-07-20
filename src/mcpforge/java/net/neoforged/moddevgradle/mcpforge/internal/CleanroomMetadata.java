@@ -88,5 +88,9 @@ final class CleanroomMetadata {
         }
     }
 
-    record OperatingSystem(String name) {}
+    record OperatingSystem(String name, String arch) {
+        OperatingSystem(String name) {
+            this(name, null);
+        }
+    }
 }

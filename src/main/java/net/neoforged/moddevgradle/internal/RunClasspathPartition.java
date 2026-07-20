@@ -1,0 +1,65 @@
+package net.neoforged.moddevgradle.internal;
+
+import java.io.File;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** Immutable result of separating launch dependencies from discoverable mod outputs. */
+record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPath, String discoveryArgument) {
+
+    private static final Comparator<Path> PATH_ORDER = Comparator.comparing(Path::toString);
+    RunClasspathPartition {
+        launchClasspath = List.copyOf(launchClasspath);
+        discoveryPath = List.copyOf(discoveryPath);
+    }
+
+    static RunClasspathPartition create(
+            RunClasspathLayout layout,
+            Iterable<Path> runtimeClasspath,
+            Map<String, ? extends Iterable<Path>> modFolders) {
+        var normalizedModFolders = new TreeMap<String, List<Path>>();
+        var discoveryPaths = new LinkedHashSet<Path>();
+        modFolders.forEach((modName, paths) -> {
+            var normalizedPaths = new ArrayList<Path>();
+            paths.forEach(path -> normalizedPaths.add(normalize(path)));
+            normalizedPaths.sort(PATH_ORDER);
+            normalizedModFolders.put(modName, List.copyOf(normalizedPaths));
+            discoveryPaths.addAll(normalizedPaths);
+        });
+
+        var sortedDiscoveryPaths = discoveryPaths.stream().sorted(PATH_ORDER).toList();
+        var launchClasspath = new ArrayList<Path>();
+        runtimeClasspath.forEach(path -> {
+            var normalizedPath = normalize(path);
+            if (!layout.excludesModOutputs() || !discoveryPaths.contains(normalizedPath)) {
+                launchClasspath.add(normalizedPath);
+            }
+        });
+
+        var discoveryValue = switch (layout) {
+            case STANDARD -> normalizedModFolders.entrySet().stream()
+                    .flatMap(entry -> entry.getValue().stream()
+                            .map(path -> entry.getKey() + "%%" + path))
+                    .reduce((left, right) -> left + File.pathSeparator + right)
+                    .orElse("");
+            case CLEANROOM_EXTRA_PATH -> sortedDiscoveryPaths.stream()
+                    .map(Path::toString)
+                    .reduce((left, right) -> left + File.pathSeparator + right)
+                    .orElse("");
+        };
+
+        return new RunClasspathPartition(
+                launchClasspath,
+                sortedDiscoveryPaths,
+                "-D%s=%s".formatted(layout.discoveryProperty(), discoveryValue));
+    }
+
+    private static Path normalize(Path path) {
+        return path.toAbsolutePath().normalize();
+    }
+}

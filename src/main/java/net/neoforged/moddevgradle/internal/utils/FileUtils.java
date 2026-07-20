@@ -14,7 +14,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
-import java.util.*;
+import java.util.Enumeration;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -259,5 +263,22 @@ public final class FileUtils {
         try (var jf = new JarFile(jar)) {
             return jf.stream().map(ZipEntry::getName).anyMatch(n -> n.startsWith(SPONGE_PREFIX));
         }
+    }
+
+    /** True if the jar is a standalone Mixin distribution rather than a mod bundling Mixin classes. */
+    public static boolean isDedicatedSpongePoweredProvider(File jar) throws IOException {
+        var hasBootstrap = false;
+        try (var jf = new JarFile(jar)) {
+            var entries = jf.entries();
+            while (entries.hasMoreElements()) {
+                var name = entries.nextElement().getName();
+                if (name.equals("org/spongepowered/asm/launch/MixinBootstrap.class")) {
+                    hasBootstrap = true;
+                } else if (name.endsWith(".class") && !name.startsWith("org/spongepowered/")) {
+                    return false;
+                }
+            }
+        }
+        return hasBootstrap;
     }
 }

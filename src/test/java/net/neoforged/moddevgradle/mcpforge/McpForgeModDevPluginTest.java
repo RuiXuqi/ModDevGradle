@@ -107,7 +107,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
-    void cleanroom1122EntersTheSharedMcpModelWithoutForgeCompatibilityBehavior() {
+    void cleanroom1122EntersTheSharedMcpModelWithoutForgeCompatibilityBehavior() throws IOException {
         var run = extension.getRuns().create("client");
         run.client();
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
@@ -119,6 +119,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
             settings.setCleanroomVersion(CLEANROOM_VERSION);
             settings.setMcpMappings(MCP_MAPPINGS);
         });
+        var assetProperties = project.file("build/moddev/minecraft_assets.properties").toPath();
+        Files.createDirectories(assetProperties.getParent());
+        Files.writeString(assetProperties, "asset_index=test\nassets_root=assets\n");
 
         var createArtifacts = project.getTasks().named("createMinecraftArtifacts", CreateMinecraftArtifacts.class).get();
         assertThat(createArtifacts.getNeoForgeArtifact().get())
@@ -134,7 +137,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                 .isEqualTo(createArtifacts.getJavaExecutable().get());
         assertThat(extension.getMinecraftVersion()).isEqualTo("1.12.2");
         assertThat(project.getTasks().findByName("populateForgeGradleMcpCache")).isNull();
-        assertThat(run.getEnvironment().get()).doesNotContainKeys("FORGE_GROUP", "FORGE_VERSION");
+        assertThat(run.getEnvironment().get())
+                .containsEntry("FORGE_GROUP", "com.cleanroommc")
+                .containsEntry("FORGE_VERSION", "14.23.5.2864");
         assertThat(project.getRepositories().findByName("MinecraftMachina Apple Silicon LWJGL2")).isNull();
         assertThat(project.getRepositories().findByName("MavenRepo")).isNotNull();
         assertThat(project.getRepositories().findByName("Cleanroom Releases")).isNotNull();
@@ -146,11 +151,11 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(McpToolchainHooks.get(project).usesLegacyNativesExtraction("1.12.2")).isFalse();
         assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isFalse();
         assertThat(project.getTasks().named("extractClientNatives", ExtractNatives.class)
-                        .get().getEnabledForRun().get())
-                .isFalse();
+                .get().getEnabledForRun().get())
+                        .isFalse();
         assertThat(project.getTasks().named("runClient", RunGameTask.class)
-                        .get().getJavaLauncher().get().getMetadata().getLanguageVersion())
-                .isEqualTo(JavaLanguageVersion.of(25));
+                .get().getJavaLauncher().get().getMetadata().getLanguageVersion())
+                        .isEqualTo(JavaLanguageVersion.of(25));
     }
 
     @Test

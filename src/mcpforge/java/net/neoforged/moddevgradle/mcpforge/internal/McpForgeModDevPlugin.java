@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -23,18 +22,19 @@ import net.neoforged.moddevgradle.internal.McpToolchainHooks;
 import net.neoforged.moddevgradle.internal.ModDevArtifactsWorkflow;
 import net.neoforged.moddevgradle.internal.ModDevRunWorkflow;
 import net.neoforged.moddevgradle.internal.ModdingDependencies;
+import net.neoforged.moddevgradle.internal.RunClasspathLayout;
+import net.neoforged.moddevgradle.internal.RunExecutionProfile;
 import net.neoforged.moddevgradle.internal.RunGameTask;
+import net.neoforged.moddevgradle.internal.RunTemplateParameters;
 import net.neoforged.moddevgradle.internal.jarjar.JarJarPlugin;
 import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
 import net.neoforged.moddevgradle.internal.utils.StringUtils;
-import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
-import net.neoforged.moddevgradle.mcpforge.internal.PopulateForgeGradleMcpCache;
-import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeModdingSettings;
 import net.neoforged.moddevgradle.legacyforge.dsl.ObfuscationExtension;
 import net.neoforged.moddevgradle.legacyforge.internal.LegacyRepositoriesPlugin;
 import net.neoforged.moddevgradle.legacyforge.internal.MinecraftMappings;
 import net.neoforged.moddevgradle.legacyforge.internal.NonStrictDependencyTransform;
 import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeExtension;
+import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeModdingSettings;
 import net.neoforged.nfrtgradle.CreateMinecraftArtifacts;
 import net.neoforged.nfrtgradle.DownloadedAssetsReference;
 import net.neoforged.nfrtgradle.NeoFormRuntimeExtension;
@@ -53,9 +53,8 @@ import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
-import org.gradle.jvm.toolchain.JavaLanguageVersion;
-import org.gradle.jvm.toolchain.JavaToolchainService;
 import org.gradle.jvm.tasks.Jar;
+import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -105,7 +104,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         // Metadata transforms
         project.getDependencies().getComponents().withModule("net.minecraftforge:forge", LegacyForgeMetadataTransform.class);
         project.getDependencies().getComponents().withModule("net.minecraftforge:forge", LegacyForgeLibraryMetadataRule.class);
-        project.getDependencies().getComponents().withModule("com.cleanroommc:cleanroom", CleanroomMetadataTransform.class);
         project.getDependencies().getComponents().withModule("de.oceanlabs.mcp:mcp_config", McpMetadataTransform.class);
         // Legacy Forge upgrades some deps (e.g. log4j2); relax the strict version requirements we can't otherwise fix.
         project.getDependencies().getComponents().withModule("net.neoforged:minecraft-dependencies", NonStrictDependencyTransform.class);
@@ -152,7 +150,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         configureDependencyAccessTransformers(project);
     }
 
-
     public void enable(Project project, McpForgeModdingSettings settings, McpForgeExtension extension) {
         var depFactory = project.getDependencyFactory();
         var profile = new McpPlatformResolver().resolve(new McpPlatformRequest(
@@ -162,6 +159,12 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 settings.getMcpVersion(),
                 settings.getMcpMappings()));
         var versionCapabilities = profile.versionCapabilities();
+        if (profile.userdevProfile().usesInstallerMetadata()) {
+            configureCleanroomMetadata(
+                    project,
+                    NativePlatform.current(),
+                    profile.userdevProfile().specificationVersion());
+        }
         validateNeoFormRuntimeSupport(project, profile.neoFormRuntimeRequirement());
         validateProjectJavaToolchain(project, profile.javaProfile());
         configureRequiredRepositories(project, profile.requiredRepositories());
@@ -204,6 +207,14 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         var mappingsCsv = artifacts.requestAdditionalMinecraftArtifact("csvMapping", "intermediateToNamed.zip");
         obf.getSrgToNamedMappings().set(mappingsCsv);
         var notchToIntermediate = artifacts.requestAdditionalMinecraftArtifact("notchToIntermediaryMapping", "notchToIntermediate.srg");
+        var runTemplateParameters = RunTemplateParameters.empty();
+        if (profile.userdevProfile().suppliesRunEnvironment()) {
+            var intermediateToNamedTsrg = artifacts.requestAdditionalMinecraftArtifact(
+                    "intermediaryToNamedMappingTsrg", "intermediateToNamed.tsrg");
+            runTemplateParameters = new RunTemplateParameters(
+                    intermediateToNamedTsrg.map(file -> file.getAsFile().getAbsolutePath()),
+                    mappingsCsv.map(file -> file.getAsFile().getAbsolutePath()));
+        }
 
         // ForgeGradle-2 compatibility: mirror the MCP data into the FG-2 cache layout
         // (~/.gradle/caches/minecraft/de/oceanlabs/mcp/<name>/<version>/) so legacy tooling/scripts that hardcode the
@@ -241,7 +252,10 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 project,
                 Branding.MDG,
                 artifacts,
-                extension.getRuns());
+                extension.getRuns(),
+                new RunExecutionProfile(
+                        profile.runtimeLayout(), profile.javaProfile().runtimeJavaVersion()),
+                runTemplateParameters);
 
         extension.getRuns().configureEach(run -> {
             // Old BSL versions before 2022 did not export any packages, blocking DevLaunch from the main method.
@@ -270,7 +284,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 run.getEnvironment().put("assetDirectory", assetProps.map(f -> DownloadedAssetsReference.loadProperties(f.getAsFile()).assetsRoot()));
             }
 
-            if (!versionCapabilities.modLocatorRework()) {
+            if (!versionCapabilities.modLocatorRework()
+                    && profile.runtimeLayout() == RunClasspathLayout.STANDARD) {
                 // Pre-1.13 FML only loads a mod's resources from the @Mod class' source directory, so Gradle's split
                 // output (classes vs resources) leaves assets/mcmod.info/lang missing at runtime. Colocate them.
                 var modSourceSet = run.getSourceSet().get();
@@ -307,7 +322,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         // Resolve the declared Mixin provider coordinates (mixinProvider DSL) to their raw SRG jars so the
         // RemappingTransform can exempt them from the bundled-spongepowered strip. Resolved lazily.
         var mixinProviderConfig = project.getConfigurations().create("mcpMixinProviders", spec -> {
-            spec.setDescription("Mixin provider jars — exempt from bundled-spongepowered stripping");
+            spec.setDescription("Mixin provider jars exempt from bundled-spongepowered stripping");
             spec.setCanBeConsumed(false);
             spec.setCanBeResolved(true);
             spec.setTransitive(false);
@@ -315,9 +330,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         });
         // Defer reading the mixinProvider list to resolution time so the build script can call mixinProvider() before
         // OR after enable().
-        mixinProviderConfig.withDependencies(deps ->
-                extension.getMixinProviders().get().forEach(notation ->
-                        deps.add(project.getDependencyFactory().create(notation))));
+        mixinProviderConfig.withDependencies(deps -> extension.getMixinProviders().get().forEach(notation -> deps.add(project.getDependencyFactory().create(notation))));
 
         // The RemappingTransform strips bundled org.spongepowered.asm.* from non-provider jars (post-remap) so an old
         // bundled Mixin can't shadow the declared provider.
@@ -345,6 +358,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 throw new IllegalStateException(profile.kind() + " is missing its loader version");
             }
             var loaderDependency = dependencyFactory.create(loaderArtifacts.platformDependencyNotation());
+            if (profile.userdevProfile().usesInstallerMetadata()) {
+                CleanroomRuntimeLibrarySelector.excludeObsoleteTransitives(loaderDependency);
+            }
             var dependencies = ModdingDependencies.create(
                     loaderDependency,
                     loaderArtifacts.userdevArtifactNotation(),
@@ -367,6 +383,25 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     private record PlatformSetup(
             ModdingDependencies dependencies,
             ArtifactNamingStrategy artifactNamingStrategy) {}
+
+    private static void configureCleanroomMetadata(
+            Project project,
+            NativePlatform platform,
+            int expectedUserdevSpec) {
+        project.getDependencies().getComponents().withModule(
+                "com.cleanroommc:cleanroom",
+                CleanroomMetadataTransform.class,
+                configuration -> configuration.params(
+                        platform.operatingSystem().name(),
+                        platform.architecture().name(),
+                        expectedUserdevSpec));
+        for (var moduleName : CleanroomLwjglMetadataRule.MODULE_NAMES) {
+            project.getDependencies().getComponents().withModule(
+                    "org.lwjgl:" + moduleName,
+                    CleanroomLwjglMetadataRule.class,
+                    configuration -> configuration.params(platform.classifier()));
+        }
+    }
 
     private static void configureRequiredRepositories(
             Project project,
@@ -494,8 +529,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         var languageVersion = javaExtension.getToolchain().getLanguageVersion();
         languageVersion.convention(JavaLanguageVersion.of(javaProfile.minimumProjectJavaVersion()));
         validateProjectJavaToolchain(languageVersion.get(), javaProfile.minimumProjectJavaVersion());
-        project.afterEvaluate(ignored ->
-                validateProjectJavaToolchain(languageVersion.get(), javaProfile.minimumProjectJavaVersion()));
+        project.afterEvaluate(ignored -> validateProjectJavaToolchain(languageVersion.get(), javaProfile.minimumProjectJavaVersion()));
     }
 
     private static void validateProjectJavaToolchain(
@@ -589,13 +623,12 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
 
         // Request the named variant on the classpath configurations so the SRG->named transform fires on every jar
         // in the graph. Non-MC libs (guava, etc.) have no SRG names, so the transform is a no-op/cache-hit for them.
-        for (var configName : new String[]{
+        for (var configName : new String[] {
                 JavaPlugin.COMPILE_CLASSPATH_CONFIGURATION_NAME,
                 JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME,
                 "testCompileClasspath",
-                "testRuntimeClasspath"}) {
-            project.getConfigurations().named(configName, c ->
-                    c.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, namedMappings));
+                "testRuntimeClasspath" }) {
+            project.getConfigurations().named(configName, c -> c.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, namedMappings));
         }
     }
 
@@ -627,7 +660,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                     MinecraftMappings.ATTRIBUTE,
                     project.getObjects().named(MinecraftMappings.class, MinecraftMappings.SRG));
         });
-        for (var name : new String[]{"modImplementation", "modCompileOnly", "modRuntimeOnly"}) {
+        for (var name : new String[] { "modImplementation", "modCompileOnly", "modRuntimeOnly" }) {
             var bucket = project.getConfigurations().findByName(name);
             if (bucket != null) {
                 atScan.extendsFrom(bucket);
@@ -649,13 +682,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
 
     private void configureRunTasks(Project project, ResolvedMcpPlatform profile) {
         project.getTasks().withType(RunGameTask.class).configureEach(task -> {
-            var toolchains = project.getExtensions().findByName("javaToolchains");
-            if (toolchains instanceof JavaToolchainService toolchainService) {
-                task.getJavaLauncher().set(toolchainService.launcherFor(spec ->
-                        spec.getLanguageVersion().set(JavaLanguageVersion.of(
-                                profile.javaProfile().runtimeJavaVersion()))));
-            }
-
             var compatibility = profile.compatibility();
             if (!compatibility.forgeGradle2CacheEnabled() && !compatibility.coremodDiscoveryEnabled()) {
                 return;
@@ -780,8 +806,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                     return jar.getManifest();
                 }
             }
-        } catch (IOException ignored) {
-        }
+        } catch (IOException ignored) {}
         return null;
     }
 
@@ -796,28 +821,28 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
 
         @Override
         public void configureRuntimeNatives(Configuration configuration, DependencyFactory dependencyFactory, String minecraftVersion) {
-            if (nativeProfile == ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION) {
+            if (nativeProfile.configuresLegacyLwjgl2Natives()) {
                 Lwjgl2Natives.configureRuntime(configuration, dependencyFactory, minecraftVersion);
             }
         }
 
         @Override
         public void configureNativeLibraries(Configuration nativeLibraries, DependencyFactory dependencyFactory, String minecraftVersion) {
-            if (nativeProfile == ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION) {
+            if (nativeProfile.configuresLegacyLwjgl2Natives()) {
                 Lwjgl2Natives.configure(nativeLibraries, dependencyFactory, minecraftVersion);
             }
         }
 
         @Override
         public boolean usesLegacyNativesExtraction(String minecraftVersion) {
-            return nativeProfile != ResolvedMcpPlatform.NativeProfile.CLEANROOM_LWJGL3_RUNTIME_CLASSPATH;
+            return nativeProfile.usesLegacyNativesExtraction();
         }
 
         @Override
         public boolean usesLegacyAppleLwjgl2(String minecraftVersion) {
-            return nativeProfile == ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION
+            return nativeProfile.configuresLegacyLwjgl2Natives()
                     && Lwjgl2Natives.shouldUseAppleNativeReplacement(
-                    minecraftVersion, System.getProperty("os.name"), System.getProperty("os.arch"));
+                            minecraftVersion, System.getProperty("os.name"), System.getProperty("os.arch"));
         }
 
         @Override

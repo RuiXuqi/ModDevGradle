@@ -111,6 +111,31 @@ macOS architectures. It also
 replaces many vanilla-era libraries with modern versions, including ASM, Netty,
 Log4j, JNA/OSHI, Guava, ICU, Mixin, and Foundation.
 
+The two dependency descriptions have different contracts and must be merged,
+not treated as interchangeable sources:
+
+- `userdev/config.json` is the development dependency contract. Its `libraries`
+  entries are normal Gradle/Maven notations, include the Cleanroom platform
+  libraries, and are the preferred coordinates when the same module appears in
+  both inputs. It intentionally does not list the LWJGL native classifiers.
+- `installer/version.json` is the launcher distribution contract. It supplies
+  installer-only vanilla runtime libraries, OS rules, and native classifiers.
+  Its `name` field follows the Mojang launcher format and is not always a
+  resolvable Maven notation: for example,
+  `org.lwjgl:lwjgl:3.4.1-unsafe` points at a download whose Maven coordinates
+  are `org.lwjgl:lwjgl:3.4.1:unsafe`. Consumers must use structured download
+  paths or the userdev coordinate when normalizing such entries.
+
+The MDG Cleanroom metadata adapter therefore uses userdev libraries as the
+base runtime set, supplements installer-only libraries after applying the
+Cleanroom conflict filter, and selects exactly one native classifier for each
+LWJGL module from installer metadata. It never replaces a valid userdev
+coordinate with an installer `name` string. Unimined's current implementation
+follows the same broad union (installer parsing in `parseVersionJson`, followed
+by userdev libraries in its FG3 transformer), but its native classifier filter
+contains an `ore.lwjgl` typo and consequently is not a reliable implementation
+to copy.
+
 The shared remap tools must also understand Java 25 class files. MCP Forge uses
 `AutoRenamingTool:2.0.18` and `installertools:4.0.17`, both embedding ASM 9.9.1;
 the older defaults fail on class-file major version 69 during compile or reobf.
@@ -135,6 +160,13 @@ from the ordinary JVM classpath and passed as:
 
 This is not equivalent to setting `MOD_CLASSES` while leaving the same directories
 on the system classpath.
+
+Cleanroom 0.5.17 also requires Gradle's classes and resources outputs to remain
+distinct. `CleanroomModDiscoverer.addClasspathCandidates` groups output paths by
+source-set name, recognizes a resource output by its `resources/<sourceSet>`
+parent, and ignores a group with no resource directory. The Forge 1.12.2
+compatibility behavior that colocates resources with classes must therefore be
+limited to the standard runtime layout.
 
 ### Reference implementation limits
 
@@ -219,6 +251,12 @@ produce an invalid MCP config coordinate.
 Do not trust the published Gradle module metadata as the only runtime source. The
 installer version JSON is the cross-platform contract and contains OS rules for all
 native classifiers.
+
+The resolved userdev profile keeps metadata source, expected userdev specification
+version, and whether userdev run templates require mapping-backed environment values
+as separate capabilities. The Cleanroom metadata rule validates the root `spec`
+against that profile before publishing variants. Generic plugin workflows consume
+those capabilities and do not branch on the Cleanroom platform kind.
 
 ### 3. Java profile
 
@@ -480,6 +518,38 @@ structured contract.
    userdev spec as profile metadata.
 6. Make Gradle and all IDE launch models consume the same prepared runtime result.
 
+Phase 4 is locally verified for Cleanroom 0.5.17-alpha on Windows x86_64:
+
+- Gradle runs and generated scripts select Java 25 while the Gradle 8.9 daemon
+  remains on Java 21. Gradle 8.9 cannot itself run on Java 25 because its Groovy
+  tooling rejects class-file major version 69, but it can provision and launch a
+  Java 25 game toolchain.
+- The runtime graph contains the seven LWJGL 3.4.1 Windows native jars and no
+  LWJGL 2, `netty-all`, legacy OSHI, or Mojang ICU artifact. The five Paulscode
+  audio libraries remain, while exclusions on the loader dependency prevent
+  their POMs from reintroducing LWJGL 2 and the other obsolete modules.
+- The remapping transform preserves a dedicated SpongePowered provider when a
+  jar contains `MixinBootstrap` and only `org/spongepowered/**` classes. This
+  avoids applying the bundled-Mixin stripping rule to the standalone
+  `sponge-mixin` dependency.
+- Classes and resources are absent from the system classpath and each occurs
+  once in `crl.dev.extrapath`. Both launch scripts and a generated VS Code model
+  use that partition. VS Code uses Gradle's split outputs, registers the source-set
+  `classes` task for automatic builds, and writes the resolved Java 25 executable
+  to `javaExec`. Persisted VS Code launch names and the post-processing key are both
+  scoped by Eclipse project name, so same-named Forge and Cleanroom runs in a
+  multi-project build cannot overwrite each other. IntelliJ and Eclipse delegate
+  Cleanroom launches to the corresponding Gradle run task.
+- A real server reached `Done (3.198s)` after identifying and successfully
+  loading 11 mods, including `cleanroomtest`. A real client obtained an OpenGL
+  4.6 window, initialized OpenAL and its sound engine, and successfully loaded
+  the same 11 mods. No explicit `org.lwjgl.librarypath` was required. The smoke
+  harness terminated both processes and confirmed no residual game JVM or
+  listener on port 25565.
+- The same source-set change leaves the Forge 1.12.2 standard layout intact:
+  Java 8, colocated resources, `MOD_CLASSES`/`fml.modFolders`, compile, reobf,
+  prepare, launch-script generation, and configuration-cache reuse all passed.
+
 ### Phase 5: compatibility features
 
 Validate features independently rather than assuming Forge compatibility:
@@ -519,21 +589,12 @@ adapter, not defaults for every MCP platform.
 Test both the minimum declared Cleanroom version and the latest supported version.
 Pin versions in CI; a separate scheduled job may probe the latest release.
 
-## Open experiments
+## Open experiment
 
-These are blockers or design inputs, not implementation guesses:
-
-1. Does DevLaunch successfully hand off to `com.cleanroommc.boot.MainClient` and
-   `MainServer` on Java 25 when mod outputs are removed from its system classpath?
-2. Are Cleanroom LWJGL native jars intentionally self-extracted from the runtime
-   classpath, or is an explicit `org.lwjgl.librarypath` needed on any platform?
-3. Does Gradle 8.9 remain an acceptable supported host for Java 25 toolchains, or
-   should Cleanroom mode require a newer Gradle while the rest of MDG does not?
-4. Which older Cleanroom release is the minimum worth supporting under the current
-   artifact schema?
-
-The local Gradle 8.9 wrapper detects and can select installed Java 25 toolchains,
-but that alone is not a compatibility guarantee. The client/server smoke decides.
+Which older Cleanroom release is the minimum worth supporting under the current
+artifact schema? The first supported line remains 0.5.x until an older release is
+validated independently; the 0.3.0-alpha Unimined sample is not sufficient
+evidence.
 
 ## Explicit non-goals
 

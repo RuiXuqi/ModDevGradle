@@ -66,6 +66,28 @@ class FileUtilsTest {
         }
     }
 
+    @Test
+    void recognizesDedicatedMixinProviderJar() throws Exception {
+        var jar = tempDir.resolve("mixin-provider.jar");
+        try (var output = new JarOutputStream(Files.newOutputStream(jar))) {
+            writeEntry(output, "org/spongepowered/asm/launch/MixinBootstrap.class", "bootstrap");
+            writeEntry(output, "org/spongepowered/tools/agent/MixinAgent.class", "agent");
+        }
+
+        assertThat(FileUtils.isDedicatedSpongePoweredProvider(jar.toFile())).isTrue();
+    }
+
+    @Test
+    void rejectsModJarWithBundledMixinAsDedicatedProvider() throws Exception {
+        var jar = tempDir.resolve("mod-with-bundled-mixin.jar");
+        try (var output = new JarOutputStream(Files.newOutputStream(jar))) {
+            writeEntry(output, "org/spongepowered/asm/launch/MixinBootstrap.class", "bootstrap");
+            writeEntry(output, "example/mod/ExampleMod.class", "mod");
+        }
+
+        assertThat(FileUtils.isDedicatedSpongePoweredProvider(jar.toFile())).isFalse();
+    }
+
     private static void writeEntry(JarOutputStream output, String name, String content) throws Exception {
         output.putNextEntry(new JarEntry(name));
         output.write(content.getBytes(StandardCharsets.UTF_8));
