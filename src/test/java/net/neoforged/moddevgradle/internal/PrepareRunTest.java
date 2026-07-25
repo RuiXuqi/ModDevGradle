@@ -11,6 +11,8 @@ import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.slf4j.event.Level;
 
 class PrepareRunTest {
@@ -64,11 +66,18 @@ class PrepareRunTest {
     }
 
     @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
     void disablesLegacyForgeSplashOnMacOsForForge1122ClientRuns() throws Exception {
         var previousOsName = System.getProperty("os.name");
         System.setProperty("os.name", "Mac OS X");
         try {
             var project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
+            project.getExtensions().add(McpToolchainHooks.EXTENSION_NAME, new McpToolchainHooks() {
+                @Override
+                public boolean needsLegacyForgeSplashDisabled(String minecraftVersion) {
+                    return true;
+                }
+            });
             Files.createDirectories(tempDir.resolve("build"));
             var configJson = tempDir.resolve("config.json");
             Files.writeString(configJson, """

@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "mymod1122.mixin",
+  "refmap": "mixins.mymod1122.refmap.json",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "ForgeServerMixin"
+  ]
+}

@@ -152,6 +152,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         mixin.getDisableTargetValidator().convention(false);
         mixin.getDisableTargetExport().convention(false);
         mixin.getDisableOverwriteChecker().convention(false);
+        mixin.getLegacyAnnotationProcessorDependenciesEnabled().convention(true);
 
         configureDependencyRemapping(project, obf);
 
@@ -188,9 +189,10 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         configureRequiredRepositories(project, profile.requiredRepositories());
         var automaticCoremods = createAutomaticCoremods(project, profile);
         var runtimeModClasspath = project.getConfigurations().getByName("mcpRuntimeModClasspath");
+        var mixin = ExtensionUtils.getExtension(project, MIXIN_EXTENSION, MixinExtension.class);
         project.getExtensions().add(
                 McpToolchainHooks.EXTENSION_NAME,
-                new McpHooks(profile, automaticCoremods, runtimeModClasspath));
+                new McpHooks(profile, automaticCoremods, runtimeModClasspath, mixin.getEarlyRunClasspath()));
         configureRunTasks(project, profile);
         var platformSetup = createPlatformSetup(depFactory, profile);
         var dependencies = platformSetup.dependencies();
@@ -220,19 +222,22 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                         .toList());
 
         // Configure the mixin and obfuscation extensions.
-        var mixin = ExtensionUtils.getExtension(project, MIXIN_EXTENSION, MixinExtension.class);
         var obf = ExtensionUtils.getExtension(project, OBFUSCATION_EXTENSION, ObfuscationExtension.class);
+        mixin.getLegacyAnnotationProcessorDependenciesEnabled().set(profile.kind() != ResolvedMcpPlatform.Kind.CLEANROOM);
 
         var namedToIntermediate = artifacts.requestAdditionalMinecraftArtifact("namedToIntermediaryMapping", "namedToIntermediate.tsrg");
         obf.getNamedToSrgMappings().set(namedToIntermediate);
         var intermediateToNamed = artifacts.requestAdditionalMinecraftArtifact("intermediaryToNamedMapping", "intermediateToNamed.srg");
+        var intermediateToNamedTsrg = artifacts.requestAdditionalMinecraftArtifact(
+                "intermediaryToNamedMappingTsrg", "intermediateToNamed.tsrg");
         var mappingsCsv = artifacts.requestAdditionalMinecraftArtifact("csvMapping", "intermediateToNamed.zip");
+        var mixinRuntimeMappings = profile.kind() == ResolvedMcpPlatform.Kind.CLEANROOM
+                ? intermediateToNamedTsrg
+                : intermediateToNamed;
         obf.getSrgToNamedMappings().set(mappingsCsv);
         var notchToIntermediate = artifacts.requestAdditionalMinecraftArtifact("notchToIntermediaryMapping", "notchToIntermediate.srg");
         var runTemplateParameters = RunTemplateParameters.empty();
         if (profile.userdevProfile().suppliesRunEnvironment()) {
-            var intermediateToNamedTsrg = artifacts.requestAdditionalMinecraftArtifact(
-                    "intermediaryToNamedMappingTsrg", "intermediateToNamed.tsrg");
             runTemplateParameters = new RunTemplateParameters(
                     intermediateToNamedTsrg.map(file -> file.getAsFile().getAbsolutePath()),
                     mappingsCsv.map(file -> file.getAsFile().getAbsolutePath()));
@@ -314,11 +319,19 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 modSourceSet.getOutput().setResourcesDir(modSourceSet.getJava().getDestinationDirectory().get().getAsFile());
             }
 
-            // Mixin needs the SRG->named mapping in SRG (not TSRG) format to ignore dependency refmaps.
+            // Cleanroom's Mixin refmap remapper parses TSRG v1 despite its internal SRG terminology.
             run.getSystemProperties().put("mixin.env.remapRefMap", "true");
-            run.getSystemProperties().put("mixin.env.refMapRemappingFile", intermediateToNamed.map(f -> f.getAsFile().getAbsolutePath()));
+            run.getSystemProperties().put("mixin.env.refMapRemappingFile", mixinRuntimeMappings.map(f -> f.getAsFile().getAbsolutePath()));
 
-            run.getProgramArguments().addAll(mixin.getConfigs().map(cfgs -> cfgs.stream().flatMap(config -> Stream.of("--mixin.config", config)).toList()));
+            if (profile.runtimeLayout() == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+                run.getSystemProperties().putAll(mixin.getConfigs().map(configs -> configs.isEmpty()
+                        ? Map.of()
+                        : Map.of("crl.dev.mixin", String.join(",", configs))));
+            } else {
+                run.getProgramArguments().addAll(mixin.getConfigs().map(cfgs -> cfgs.stream()
+                        .flatMap(config -> Stream.of("--mixin.config", config))
+                        .toList()));
+            }
         });
 
         if (settings.isObfuscateJar()) {
@@ -886,16 +899,19 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         private final RunClasspathLayout runtimeLayout;
         private final Provider<String> automaticCoremods;
         private final Configuration runtimeModClasspath;
+        private final ConfigurableFileCollection mixinEarlyRunClasspath;
 
         McpHooks(
                 ResolvedMcpPlatform profile,
                 Provider<String> automaticCoremods,
-                Configuration runtimeModClasspath) {
+                Configuration runtimeModClasspath,
+                ConfigurableFileCollection mixinEarlyRunClasspath) {
             nativeProfile = profile.nativeProfile();
             compatibility = profile.compatibility();
             runtimeLayout = profile.runtimeLayout();
             this.automaticCoremods = automaticCoremods;
             this.runtimeModClasspath = runtimeModClasspath;
+            this.mixinEarlyRunClasspath = mixinEarlyRunClasspath;
         }
 
         @Override
@@ -953,6 +969,13 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         public void configureAdditionalRunDiscoveryPaths(ConfigurableFileCollection discoveryPaths) {
             if (runtimeLayout == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
                 discoveryPaths.from(runtimeModClasspath);
+            }
+        }
+
+        @Override
+        public void configureAdditionalRunClasspathPaths(ConfigurableFileCollection classpathPaths) {
+            if (runtimeLayout == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+                classpathPaths.from(mixinEarlyRunClasspath);
             }
         }
     }

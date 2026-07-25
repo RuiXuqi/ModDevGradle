@@ -637,6 +637,59 @@ compile/AT/reobf/FG2-cache fixture remained green with configuration-cache reuse
 under the temporarily selected NFRT 2.0.29-legacy; the committed fixture remains
 on 2.0.27-legacy.
 
+The Mixin compile and run-layout slice is implemented. `mixin.add(...)` now
+passes the official Cleanroom Mixin AP an SRG input, `-AoutSrgFile`,
+`-AoutRefMapFile`, and any additional SRG mappings. The generated sidecar uses
+the `.mappings.srg` suffix and is consumed by reobf; the refmap is copied through
+`processResources`, and `mixin.config(...)` writes the comma-separated
+`MixinConfigs` manifest attribute for installed jars. Cleanroom uses its official
+`sponge-mixin:0.20.12+mixin.0.8.7` processor without the legacy
+`asm-debug-all:5.2`, Guava, and Gson AP helpers. Those helpers remain enabled for
+Forge so this change does not alter its legacy processor classpath.
+
+Cleanroom reads `crl.dev.mixin` configurations during early Mixin bootstrap,
+before `CoreModManager` adds `crl.dev.extrapath` to `Launch.classLoader`.
+Therefore project classes, resources, and runtime mod jars remain exclusively on
+the discovery path, while a generated `build/mixin/run/<sourceSet>` directory
+containing only configured Mixin JSON files and generated refmaps stays on the
+launch classpath. Cleanroom runs set one comma-separated `crl.dev.mixin` system
+property and omit `--mixin.config`; Forge runs retain the existing
+`--mixin.config <file>` arguments. The launch-only path is represented in the
+shared classpath partition and VS Code classpath override rather than being a
+Cleanroom-specific launch-script exception.
+
+Development refmap remapping uses NFRT's headerless TSRG v1
+`intermediateToNamed.tsrg`, not the semantically equivalent `CL:/FD:/MD:` SRG
+file. Mixin 0.8.7's `RemappingReferenceMapper` still uses SRG terminology for
+this option, but its parser ignores every non-indented line and reads
+tab-indented TSRG member rows. Supplying the SRG serialization therefore logged
+that the file was loaded while leaving selectors such as `func_71217_p`
+unchanged. The TSRG result remaps that selector back to `tick` in the named
+development runtime. AP input and the reobf sidecar remain SRG; only the runtime
+refmap remapping file uses TSRG on Cleanroom. Forge retains the legacy SRG
+runtime-remapping input because its supported Mixin provider is independent of
+Cleanroom's 0.8.7 parser.
+
+Focused tests verify the exact `MinecraftServer.tick` SRG refmap entry, the AP
+sidecar member mapping, the reobfuscated shadow method, manifest and resource
+packaging, and byte equality between the AP refmap and packaged copies. The
+Cleanroom fixture also verifies that the early directory contains only its
+config and refmap, appears once on the parent classpath, and never enters
+`crl.dev.extrapath`; the existing project outputs and dependency coremod remain
+discovery-only. Forge's program-argument behavior has a separate regression
+test. Its fixture also uses Sponge Mixin 0.8.5 to verify the legacy AP helper
+classpath, exact refmap and sidecar entries, reobfuscated shadow member, and
+config/refmap/manifest packaging without adopting Cleanroom's runtime provider.
+
+A controlled Java 25 server run then selected the config, remapped its refmap,
+mixed `CleanroomServerMixin` into `MinecraftServer`, and emitted
+`CLEANROOM_MIXIN_SMOKE_OK` after the existing dependency-coremod, project-coremod,
+and AT markers. It reached `Done`, accepted `stop`, exited with code 0, and left
+no game JVM or port 25565 listener. The settled Cleanroom `check` and Forge
+compile/AT/reobf regression both reused Gradle's configuration cache; the Forge
+fixture was temporarily tested with available NFRT `2.0.29-legacy` and restored
+to its committed `2.0.27-legacy` coordinate afterward.
+
 Modern Forge JavaScript coremods are not supported by Cleanroom 0.5.17-alpha.
 Its `CoreModManager` consumes only manifest `FMLCorePlugin` declarations and the
 distribution contains neither the `META-INF/coremods.json` loading path nor an

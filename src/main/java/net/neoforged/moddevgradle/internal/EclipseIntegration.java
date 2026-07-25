@@ -201,6 +201,7 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(folders);
         modFoldersProvider.getLayout().set(layout);
+        RunUtils.configureAdditionalRunPaths(project, modFoldersProvider);
         return modFoldersProvider;
     }
 

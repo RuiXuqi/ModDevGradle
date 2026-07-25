@@ -34,7 +34,7 @@ public interface McpToolchainHooks {
     /**
      * Returns {@code true} if the legacy Apple LWJGL2 native replacement is active for the given version on the
      * current platform. When active, {@code -XstartOnFirstThread} should NOT be added on macOS (the replacement
-     * does not require it). Defaults to {@code false} (modern LWJGL3 behavior — add the flag on macOS).
+     * does not require it). Defaults to {@code false} (modern LWJGL3 behavior: add the flag on macOS).
      */
     default boolean usesLegacyAppleLwjgl2(String minecraftVersion) {
         return false;
@@ -55,6 +55,9 @@ public interface McpToolchainHooks {
 
     /** Adds toolchain-provided mod artifacts that must be loaded through the run's discovery path. */
     default void configureAdditionalRunDiscoveryPaths(ConfigurableFileCollection discoveryPaths) {}
+
+    /** Adds toolchain-provided resources that must remain visible to the launch class loader. */
+    default void configureAdditionalRunClasspathPaths(ConfigurableFileCollection classpathPaths) {}
 
     /** Retrieves the hooks registered on the project, or {@link #NOOP} if none. */
     static McpToolchainHooks get(org.gradle.api.Project project) {

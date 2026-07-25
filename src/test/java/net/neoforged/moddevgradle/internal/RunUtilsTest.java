@@ -51,7 +51,10 @@ class RunUtilsTest {
     void standardLayoutKeepsTheRuntimeClasspath(@TempDir Path tempDir) {
         var fixture = createLayoutFixture(tempDir, RunClasspathLayout.STANDARD);
 
-        assertThat(fixture.launchClasspath().getFiles()).containsExactlyInAnyOrderElementsOf(fixture.runtimeFiles());
+        assertThat(fixture.launchClasspath().getFiles())
+                .containsExactlyInAnyOrderElementsOf(java.util.stream.Stream.concat(
+                        fixture.runtimeFiles().stream(), java.util.stream.Stream.of(fixture.earlyLaunchResources()))
+                        .toList());
         assertThat(fixture.modFolders().getArgument())
                 .isEqualTo("-Dfml.modFolders=test%%" + fixture.modClasses().getAbsolutePath()
                         + File.pathSeparator + "test%%" + fixture.modResources().getAbsolutePath());
@@ -62,11 +65,12 @@ class RunUtilsTest {
         var fixture = createLayoutFixture(tempDir, RunClasspathLayout.CLEANROOM_EXTRA_PATH);
 
         assertThat(fixture.launchClasspath().getFiles())
-                .containsExactlyInAnyOrder(fixture.dependencyJar(), fixture.unrelatedDirectory())
+                .containsExactlyInAnyOrder(
+                        fixture.dependencyJar(), fixture.unrelatedDirectory(), fixture.earlyLaunchResources())
                 .doesNotContain(fixture.modClasses(), fixture.modResources(), fixture.runtimeModJar());
         assertThat(fixture.modFolders().getArgument())
                 .isEqualTo("-Dcrl.dev.extrapath=" + List.of(
-                                fixture.modClasses(), fixture.modResources(), fixture.runtimeModJar())
+                        fixture.modClasses(), fixture.modResources(), fixture.runtimeModJar())
                         .stream()
                         .map(File::getAbsolutePath)
                         .sorted()
@@ -84,6 +88,7 @@ class RunUtilsTest {
         var dependencyJar = tempDir.resolve("dependency.jar").toFile();
         var runtimeModJar = tempDir.resolve("runtime-mod.jar").toFile();
         var absentModJar = tempDir.resolve("absent-mod.jar").toFile();
+        var earlyLaunchResources = tempDir.resolve("early-launch-resources").toFile();
         var runtimeFiles = List.of(modClasses, modResources, unrelatedDirectory, dependencyJar, runtimeModJar);
         sourceSet.setRuntimeClasspath(project.files(runtimeFiles));
 
@@ -93,6 +98,7 @@ class RunUtilsTest {
         modFolders.getModFolders().set(Map.of("test", modFolder));
         modFolders.getLayout().set(layout);
         modFolders.getAdditionalDiscoveryPaths().from(runtimeModJar, absentModJar);
+        modFolders.getAdditionalLaunchPaths().from(earlyLaunchResources);
         modFolders.getRuntimeClasspath().from(sourceSet.getRuntimeClasspath());
 
         var launchClasspath = RunUtils.getLaunchClasspath(
@@ -106,6 +112,7 @@ class RunUtilsTest {
                 unrelatedDirectory,
                 dependencyJar,
                 runtimeModJar,
+                earlyLaunchResources,
                 modFolders,
                 launchClasspath);
     }
@@ -117,6 +124,7 @@ class RunUtilsTest {
             File unrelatedDirectory,
             File dependencyJar,
             File runtimeModJar,
+            File earlyLaunchResources,
             ModFoldersProvider modFolders,
             org.gradle.api.file.FileCollection launchClasspath) {}
 }

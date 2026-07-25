@@ -34,37 +34,47 @@ abstract class MixinCompilerArgs implements CommandLineArgumentProvider {
     @PathSensitive(PathSensitivity.NONE)
     protected abstract ConfigurableFileCollection getExtraMappings();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract Property<String> getDefaultObfuscationEnv();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract Property<Boolean> getQuiet();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract Property<Boolean> getShowMessageTypes();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract Property<Boolean> getDisableTargetValidator();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract Property<Boolean> getDisableTargetExport();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract Property<Boolean> getDisableOverwriteChecker();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract Property<String> getOverwriteErrorLevel();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract MapProperty<String, String> getTokens();
 
-    @Input @Optional
+    @Input
+    @Optional
     protected abstract MapProperty<String, String> getMessages();
 
     @Override
     public Iterable<String> asArguments() {
         var args = new ArrayList<String>();
         args.add("-AreobfSrgFile=" + getInMappings().get().getAsFile().getAbsolutePath());
+        args.add("-AoutSrgFile=" + getOutMappings().get().getAsFile().getAbsolutePath());
         args.add("-AoutRefMapFile=" + getRefmap().get().getAsFile().getAbsolutePath());
         args.add("-AdefaultObfuscationEnv=" + getDefaultObfuscationEnv().getOrElse("searge"));
 
@@ -84,7 +94,7 @@ abstract class MixinCompilerArgs implements CommandLineArgumentProvider {
                 if (sb.length() > 0) sb.append(",");
                 sb.append(file.getAbsolutePath());
             }
-            args.add("-AreobfTsrgFiles=" + sb);
+            args.add("-AreobfSrgFiles=" + sb);
         }
 
         if (getTokens().isPresent() && !getTokens().get().isEmpty()) {

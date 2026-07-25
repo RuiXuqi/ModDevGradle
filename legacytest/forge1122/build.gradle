@@ -5,6 +5,7 @@ plugins {
 repositories {
     // The Forge 1.12.2 smoke can use a locally published NFRT build until a compatible release is default.
     mavenLocal()
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
 }
 
 java {
@@ -27,8 +28,19 @@ def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {
     }
 }
 
+def forgeMixinVersion = '0.8.5'
+def mixinConfigName = 'mixins.mymod1122.json'
+def mixinRefmapName = 'mixins.mymod1122.refmap.json'
+
 dependencies {
     modApi files(dependencyAtJar)
+    compileOnly "org.spongepowered:mixin:${forgeMixinVersion}"
+    annotationProcessor "org.spongepowered:mixin:${forgeMixinVersion}"
+}
+
+mixin {
+    add mixinRefmapName
+    config mixinConfigName
 }
 
 tasks.named('jar', Jar) {
@@ -38,6 +50,7 @@ tasks.named('jar', Jar) {
 }
 
 mcpForge {
+    mixinProvider "org.spongepowered:mixin:${forgeMixinVersion}"
     enable {
         forgeVersion = '1.12.2-14.23.5.2860'
         mcpMappings = 'de.oceanlabs.mcp:mcp_stable:39-1.12@zip'
@@ -59,6 +72,8 @@ mcpForge {
 
 def reobfJar = tasks.named('reobfJar')
 def dependencyAtArchive = dependencyAtJar.flatMap { it.archiveFile }
+def generatedMixinRefmap = layout.buildDirectory.file("mixin/${mixinRefmapName}")
+def generatedMixinMappings = layout.buildDirectory.file("mixin/${mixinRefmapName}.mappings.srg")
 
 tasks.register('verifyAccessTransformers') {
     dependsOn 'compileJava', 'extractDependencyAccessTransformers', dependencyAtJar
@@ -78,27 +93,57 @@ tasks.register('verifyAccessTransformers') {
 
 tasks.register('verifyReobfJar') {
     dependsOn reobfJar
-    inputs.file(reobfJar.flatMap { it.archiveFile })
+    def reobfArchive = reobfJar.flatMap { it.archiveFile }
+    inputs.file(reobfArchive)
+    inputs.file(generatedMixinRefmap)
+    inputs.file(generatedMixinMappings)
     doLast {
-        def jarFile = inputs.files.singleFile
+        def jarFile = reobfArchive.get().asFile
         def classBytes = new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
-            zip.getInputStream(zip.getEntry('mymod1122/MyMod1122.class')).bytes
+            [
+                mod: zip.getInputStream(zip.getEntry('mymod1122/MyMod1122.class')).bytes,
+                mixin: zip.getInputStream(zip.getEntry('mymod1122/mixin/ForgeServerMixin.class')).bytes
+            ]
         }
-        def classText = new String(classBytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+        def classText = new String(classBytes.mod, java.nio.charset.StandardCharsets.ISO_8859_1)
         assert classText.contains('field_77994_a'): 'reobfJar did not emit the project-AT SRG field name'
         assert classText.contains('field_77992_b'): 'reobfJar did not emit the dependency-AT SRG field name'
         assert classText.contains('func_149711_c'): 'reobfJar did not emit the built-in-AT SRG method name'
         assert !classText.contains('stackSize'): 'reobfJar retained the project-AT named field name'
         assert !classText.contains('animationsToGo'): 'reobfJar retained the dependency-AT named field name'
         assert !classText.contains('setHardness'): 'reobfJar retained the built-in-AT named method name'
+        assert new String(classBytes.mixin, java.nio.charset.StandardCharsets.ISO_8859_1).contains('func_71217_p'):
+            'reobfJar did not rename the Forge Mixin shadow method to its SRG name'
 
         new java.util.jar.JarFile(jarFile).withCloseable { jar ->
             assert jar.manifest.mainAttributes.getValue('FMLAT') == 'accesstransformer.cfg'
+            assert jar.manifest.mainAttributes.getValue('MixinConfigs') == mixinConfigName
             assert jar.getEntry('META-INF/accesstransformer.cfg') != null
+            assert jar.getEntry(mixinConfigName) != null
+            assert jar.getEntry(mixinRefmapName) != null
+            assert jar.getInputStream(jar.getEntry(mixinRefmapName)).bytes == generatedMixinRefmap.get().asFile.bytes
         }
+
+        def refmap = new groovy.json.JsonSlurper().parse(generatedMixinRefmap.get().asFile)
+        assert refmap.mappings['mymod1122/mixin/ForgeServerMixin'].tick ==
+            'Lnet/minecraft/server/MinecraftServer;func_71217_p()V'
+        assert generatedMixinMappings.get().asFile.getText('UTF-8').contains(
+            'MD: mymod1122/mixin/ForgeServerMixin/tick ()V mymod1122/mixin/ForgeServerMixin/func_71217_p ()V')
+    }
+}
+
+tasks.register('verifyMixinAnnotationProcessor') {
+    def annotationProcessorClasspath = configurations.annotationProcessor
+    inputs.files(annotationProcessorClasspath)
+    doLast {
+        def jarNames = annotationProcessorClasspath.files*.name
+        assert jarNames.any { it.startsWith('mixin-') }:
+            'Forge Mixin AP classpath must contain the Sponge Mixin processor'
+        assert jarNames.any { it.startsWith('asm-debug-all-5.2') }:
+            'Forge Mixin AP classpath must retain the legacy ASM helper'
     }
 }
 
 tasks.named('check') {
-    dependsOn 'verifyAccessTransformers', 'verifyReobfJar'
+    dependsOn 'verifyAccessTransformers', 'verifyMixinAnnotationProcessor', 'verifyReobfJar'
 }

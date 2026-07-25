@@ -18,8 +18,11 @@ neoFormRuntime {
 }
 
 def cleanroomArtifactVersion = '0.5.17-alpha'
+def cleanroomMixinVersion = '0.20.12+mixin.0.8.7'
 def coreModPluginClass = 'cleanroomtest.coremod.CleanroomCorePlugin'
 def dependencyCoreModPluginClass = 'cleanroomtest.coremod.CleanroomDependencyCorePlugin'
+def mixinConfigName = 'mixins.cleanroomtest.json'
+def mixinRefmapName = 'mixins.cleanroomtest.refmap.json'
 
 sourceSets {
     dependencyCoremod
@@ -41,7 +44,13 @@ def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {
 
 dependencies {
     dependencyCoremodCompileOnly "com.cleanroommc:cleanroom:${cleanroomArtifactVersion}:universal"
+    annotationProcessor "com.cleanroommc:sponge-mixin:${cleanroomMixinVersion}"
     modRuntimeOnly files(dependencyAtJar)
+}
+
+mixin {
+    add mixinRefmapName
+    config mixinConfigName
 }
 
 tasks.named('jar', Jar) {
@@ -84,16 +93,28 @@ def modDevDirectory = layout.buildDirectory.dir('moddev')
 def mainOutput = sourceSets.main.output
 def mainClassesDirectory = sourceSets.main.java.destinationDirectory
 def mainResourcesDirectory = layout.buildDirectory.dir('resources/main')
+def generatedMixinRefmap = layout.buildDirectory.file("mixin/${mixinRefmapName}")
+def generatedMixinMappings = layout.buildDirectory.file("mixin/${mixinRefmapName}.mappings.srg")
+def runtimeMixinRefmap = mainResourcesDirectory.map { it.file(mixinRefmapName) }
+def earlyMixinResources = layout.buildDirectory.dir('mixin/run/main')
 
 tasks.register('verifyReobfJar') {
     dependsOn reobfJar
-    inputs.file(reobfJar.flatMap { it.archiveFile })
+    def reobfArchive = reobfJar.flatMap { it.archiveFile }
+    inputs.file(reobfArchive)
+    inputs.file(generatedMixinRefmap)
+    inputs.file(generatedMixinMappings)
     doLast {
-        def jarFile = inputs.files.singleFile
-        def classBytes = new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
-            zip.getInputStream(zip.getEntry('cleanroomtest/CleanroomTestMod.class')).bytes
+        def jarFile = reobfArchive.get().asFile
+        def classTexts = new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+            [
+                mod: zip.getInputStream(zip.getEntry('cleanroomtest/CleanroomTestMod.class')).bytes,
+                mixin: zip.getInputStream(zip.getEntry('cleanroomtest/mixin/CleanroomServerMixin.class')).bytes
+            ].collectEntries { name, bytes ->
+                [name, new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1)]
+            }
         }
-        def classText = new String(classBytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+        def classText = classTexts.mod
         assert classText.contains('field_150348_b'): 'reobfJar did not emit the SRG Blocks.STONE field name'
         assert classText.contains('field_77994_a'): 'reobfJar did not emit the project-AT SRG field name'
         assert classText.contains('field_77992_b'): 'reobfJar did not emit the dependency-AT SRG field name'
@@ -106,8 +127,22 @@ tasks.register('verifyReobfJar') {
             assert jar.manifest.mainAttributes.getValue('FMLAT') == 'accesstransformer.cfg'
             assert jar.manifest.mainAttributes.getValue('FMLCorePlugin') == coreModPluginClass
             assert jar.manifest.mainAttributes.getValue('FMLCorePluginContainsFMLMod') == 'true'
+            assert jar.manifest.mainAttributes.getValue('MixinConfigs') == mixinConfigName
             assert jar.getEntry('META-INF/accesstransformer.cfg') != null
+            assert jar.getEntry(mixinConfigName) != null
+            assert jar.getEntry(mixinRefmapName) != null
+            assert jar.getInputStream(jar.getEntry(mixinRefmapName)).bytes == generatedMixinRefmap.get().asFile.bytes
         }
+
+        def refmap = new groovy.json.JsonSlurper().parse(generatedMixinRefmap.get().asFile)
+        def mixinMappings = refmap.mappings['cleanroomtest/mixin/CleanroomServerMixin']
+        assert mixinMappings.tick == 'Lnet/minecraft/server/MinecraftServer;func_71217_p()V':
+            'Mixin AP refmap did not map MinecraftServer.tick to its SRG name'
+        assert generatedMixinMappings.get().asFile.getText('UTF-8').contains(
+            'MD: cleanroomtest/mixin/CleanroomServerMixin/tick ()V cleanroomtest/mixin/CleanroomServerMixin/func_71217_p ()V'):
+            'Mixin AP did not emit the shadow-member reobfuscation mapping'
+        assert classTexts.mixin.contains('func_71217_p'):
+            'reobfJar did not rename the Mixin shadow method to its SRG name'
     }
 }
 
@@ -129,9 +164,11 @@ tasks.register('verifyAccessTransformers') {
 }
 
 tasks.register('verifyRunLayout') {
-    dependsOn clientLaunchScript, serverLaunchScript
+    dependsOn clientLaunchScript, serverLaunchScript, 'prepareMixinRunResources'
     inputs.files(clientLaunchScript, serverLaunchScript)
     inputs.files(mainOutput)
+    inputs.file(runtimeMixinRefmap)
+    inputs.dir(earlyMixinResources)
     doLast {
         def expectedOutputs = [
             mainClassesDirectory.get().asFile,
@@ -139,6 +176,22 @@ tasks.register('verifyRunLayout') {
         ] as Set
         assert mainOutput.files == expectedOutputs:
             'Cleanroom discovery requires distinct classes and resources output directories'
+        assert runtimeMixinRefmap.get().asFile.isFile():
+            'Cleanroom development runs require the generated Mixin refmap in the resources output'
+        assert runtimeMixinRefmap.get().asFile.bytes == generatedMixinRefmap.get().asFile.bytes:
+            'Cleanroom development refmap differs from the Mixin AP output'
+        def earlyResourcesDirectory = earlyMixinResources.get().asFile
+        def earlyResourcePaths
+        java.nio.file.Files.walk(earlyResourcesDirectory.toPath()).withCloseable { paths ->
+            earlyResourcePaths = paths
+                .filter { java.nio.file.Files.isRegularFile(it) }
+                .map { earlyResourcesDirectory.toPath().relativize(it).toString().replace('\\', '/') }
+                .collect(java.util.stream.Collectors.toSet())
+        }
+        assert earlyResourcePaths == [mixinConfigName, mixinRefmapName] as Set:
+            "Cleanroom early Mixin resources must contain only the config and refmap: ${earlyResourcePaths}"
+        assert earlyResourcePaths.every { !it.endsWith('.class') }:
+            'Cleanroom early Mixin resources must not contain project classes'
 
         def outputDirectory = modDevDirectory.get().asFile
         ['client', 'server'].each { runName ->
@@ -163,6 +216,10 @@ tasks.register('verifyRunLayout') {
             assert count('-Dcrl.dev.extrapath=') == 1: "${runName} script must define crl.dev.extrapath exactly once"
             assert count("-Dfml.coreMods.load=${coreModArgument}") == 1:
                 "${runName} script must load the project coremod exactly once"
+            assert count("-Dcrl.dev.mixin=${mixinConfigName}") == 1:
+                "${runName} script must configure the Cleanroom development Mixin exactly once"
+            assert count('--mixin.config') == 0:
+                "${runName} script must not defer Cleanroom Mixin configuration to FMLTweaker"
             assert !runtimeJarNames.contains('cleanroom-dependency-at.jar'):
                 "${runName} system classpath must not parent-load the dependency coremod"
             assert count('cleanroom-dependency-at.jar') == 1:
@@ -174,6 +231,10 @@ tasks.register('verifyRunLayout') {
                 assert !classpathText.contains(escapedOutputPath): "${outputPath} remained on the ${runName} system classpath"
                 assert count(outputPath) == 1: "${outputPath} must appear once in the ${runName} discovery path"
             }
+            assert classpathFiles.contains(earlyResourcesDirectory):
+                "${runName} system classpath must contain the early Mixin resource directory"
+            assert count(earlyResourcesDirectory.absolutePath) == 1:
+                "${runName} early Mixin resources must appear only on the system classpath"
 
             def nativeJarNames = runtimeJarNames.findAll { it ==~ /lwjgl(?:-[a-z0-9]+)*-3\.4\.1-natives-.+\.jar/ } as Set
             assert nativeJarNames.collect { it.replaceFirst(/-3\.4\.1-natives-.+\.jar$/, '') } as Set == [
@@ -208,6 +269,18 @@ tasks.register('verifyRunLayout') {
     }
 }
 
+tasks.register('verifyMixinAnnotationProcessor') {
+    def annotationProcessorClasspath = configurations.annotationProcessor
+    inputs.files(annotationProcessorClasspath)
+    doLast {
+        def jarNames = annotationProcessorClasspath.files*.name
+        assert jarNames.any { it.startsWith('sponge-mixin-') }:
+            'Cleanroom Mixin AP classpath must contain the official Sponge Mixin provider'
+        assert jarNames.every { !it.startsWith('asm-debug-all-') }:
+            'Cleanroom Mixin AP classpath must not contain the Java 8-era asm-debug-all compatibility jar'
+    }
+}
+
 tasks.named('check') {
-    dependsOn 'verifyAccessTransformers', 'verifyReobfJar', 'verifyRunLayout'
+    dependsOn 'verifyAccessTransformers', 'verifyMixinAnnotationProcessor', 'verifyReobfJar', 'verifyRunLayout'
 }

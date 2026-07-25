@@ -273,6 +273,7 @@ final class IntelliJIntegration extends IdeIntegration {
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(folders);
         modFoldersProvider.getLayout().set(layout);
+        RunUtils.configureAdditionalRunPaths(project, modFoldersProvider);
         return modFoldersProvider;
     }
 

@@ -29,7 +29,6 @@ import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
-import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
@@ -223,8 +222,14 @@ final class RunUtils {
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(getModFoldersForGradle(project, modsProvider, testedMod));
         modFoldersProvider.getLayout().set(layout);
-        McpToolchainHooks.get(project).configureAdditionalRunDiscoveryPaths(modFoldersProvider.getAdditionalDiscoveryPaths());
+        configureAdditionalRunPaths(project, modFoldersProvider);
         return modFoldersProvider;
+    }
+
+    static void configureAdditionalRunPaths(Project project, ModFoldersProvider modFoldersProvider) {
+        var hooks = McpToolchainHooks.get(project);
+        hooks.configureAdditionalRunDiscoveryPaths(modFoldersProvider.getAdditionalDiscoveryPaths());
+        hooks.configureAdditionalRunClasspathPaths(modFoldersProvider.getAdditionalLaunchPaths());
     }
 
     public static ModFoldersProvider getGradleModFoldersProvider(Project project,
@@ -242,11 +247,13 @@ final class RunUtils {
             ModFoldersProvider modFoldersProvider) {
         var runtimeClasspath = project.files(sourceSet.map(SourceSet::getRuntimeClasspath));
         if (!modFoldersProvider.getLayout().get().excludesModOutputs()) {
-            return runtimeClasspath;
+            return project.files(runtimeClasspath, modFoldersProvider.getAdditionalLaunchPaths());
         }
-        return runtimeClasspath.filter(file -> !modFoldersProvider.partition(List.of(file.toPath()))
-                .launchClasspath()
-                .isEmpty());
+        var filteredRuntimeClasspath = runtimeClasspath.filter(file -> {
+            var normalizedPath = file.toPath().toAbsolutePath().normalize();
+            return modFoldersProvider.partition(List.of(normalizedPath)).launchClasspath().contains(normalizedPath);
+        });
+        return project.files(filteredRuntimeClasspath, modFoldersProvider.getAdditionalLaunchPaths());
     }
 
     public static Project findSourceSetProject(Project someProject, SourceSet sourceSet) {
@@ -364,6 +371,10 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
 
     @InputFiles
     @PathSensitive(PathSensitivity.ABSOLUTE)
+    abstract ConfigurableFileCollection getAdditionalLaunchPaths();
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.ABSOLUTE)
     abstract ConfigurableFileCollection getRuntimeClasspath();
 
     @Internal
@@ -393,8 +404,11 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
         var additionalDiscoveryPaths = getAdditionalDiscoveryPaths().getFiles().stream()
                 .map(File::toPath)
                 .toList();
+        var additionalLaunchPaths = getAdditionalLaunchPaths().getFiles().stream()
+                .map(File::toPath)
+                .toList();
         return RunClasspathPartition.create(
-                getLayout().get(), runtimeClasspath, getModFolderPaths().get(), additionalDiscoveryPaths);
+                getLayout().get(), runtimeClasspath, getModFolderPaths().get(), additionalDiscoveryPaths, additionalLaunchPaths);
     }
 
     @Internal

@@ -20,6 +20,7 @@ class RunClasspathPartitionTest {
                 RunClasspathLayout.STANDARD,
                 List.of(classes, dependency, resources),
                 Map.of("example", List.of(classes, resources)),
+                List.of(),
                 List.of());
 
         assertThat(partition.launchClasspath()).containsExactly(classes, dependency, resources);
@@ -40,6 +41,7 @@ class RunClasspathPartitionTest {
                 RunClasspathLayout.CLEANROOM_EXTRA_PATH,
                 List.of(classes, directoryDependency, dependency, resources),
                 Map.of("example", List.of(classes, resources)),
+                List.of(),
                 List.of());
 
         assertThat(partition.launchClasspath()).containsExactly(directoryDependency, dependency);
@@ -58,7 +60,8 @@ class RunClasspathPartitionTest {
                 RunClasspathLayout.CLEANROOM_EXTRA_PATH,
                 List.of(classes, coremod, library),
                 Map.of("example", List.of(classes)),
-                List.of(coremod));
+                List.of(coremod),
+                List.of());
 
         assertThat(partition.launchClasspath()).containsExactly(library);
         assertThat(partition.discoveryPath()).containsExactly(classes, coremod);
@@ -66,4 +69,37 @@ class RunClasspathPartitionTest {
                 .isEqualTo("-Dcrl.dev.extrapath=" + classes + File.pathSeparator + coremod);
     }
 
+    @Test
+    void cleanroomKeepsAdditionalLaunchResourcesOutOfTheDiscoveryPath(@TempDir Path tempDir) {
+        var classes = tempDir.resolve("classes");
+        var earlyResources = tempDir.resolve("mixin-run-resources");
+        var library = tempDir.resolve("library.jar");
+
+        var partition = RunClasspathPartition.create(
+                RunClasspathLayout.CLEANROOM_EXTRA_PATH,
+                List.of(classes, library),
+                Map.of("example", List.of(classes)),
+                List.of(),
+                List.of(earlyResources, earlyResources));
+
+        assertThat(partition.launchClasspath()).containsExactly(library, earlyResources);
+        assertThat(partition.discoveryPath()).containsExactly(classes);
+        assertThat(partition.discoveryArgument()).isEqualTo("-Dcrl.dev.extrapath=" + classes);
+    }
+
+    @Test
+    void additionalLaunchPathWinsWhenItOverlapsAModOutput(@TempDir Path tempDir) {
+        var classes = tempDir.resolve("classes");
+
+        var partition = RunClasspathPartition.create(
+                RunClasspathLayout.CLEANROOM_EXTRA_PATH,
+                List.of(classes),
+                Map.of("example", List.of(classes)),
+                List.of(),
+                List.of(classes));
+
+        assertThat(partition.launchClasspath()).containsExactly(classes);
+        assertThat(partition.discoveryPath()).isEmpty();
+        assertThat(partition.discoveryArgument()).isEqualTo("-Dcrl.dev.extrapath=");
+    }
 }
