@@ -17,6 +17,26 @@ neoFormRuntime {
     version = '2.0.29-legacy'
 }
 
+def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {
+    archiveBaseName = 'cleanroom-dependency-at'
+    from('src/dependencyAt/resources/dependency_at.cfg') {
+        into 'META-INF'
+    }
+    manifest {
+        attributes 'FMLAT': 'dependency_at.cfg'
+    }
+}
+
+dependencies {
+    modImplementation files(dependencyAtJar)
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes 'FMLAT': 'accesstransformer.cfg'
+    }
+}
+
 mcpForge {
     enable {
         cleanroomVersion = '0.5.17-alpha'
@@ -34,6 +54,7 @@ mcpForge {
 }
 
 def reobfJar = tasks.named('reobfJar')
+def dependencyAtArchive = dependencyAtJar.flatMap { it.archiveFile }
 def clientLaunchScript = tasks.named('createClientLaunchScript')
 def serverLaunchScript = tasks.named('createServerLaunchScript')
 def modDevDirectory = layout.buildDirectory.dir('moddev')
@@ -51,6 +72,33 @@ tasks.register('verifyReobfJar') {
         }
         def classText = new String(classBytes, java.nio.charset.StandardCharsets.ISO_8859_1)
         assert classText.contains('field_150348_b'): 'reobfJar did not emit the SRG Blocks.STONE field name'
+        assert classText.contains('field_77994_a'): 'reobfJar did not emit the project-AT SRG field name'
+        assert classText.contains('field_77992_b'): 'reobfJar did not emit the dependency-AT SRG field name'
+        assert classText.contains('func_149711_c'): 'reobfJar did not emit the built-in-AT SRG method name'
+        assert !classText.contains('stackSize'): 'reobfJar retained the project-AT named field name'
+        assert !classText.contains('animationsToGo'): 'reobfJar retained the dependency-AT named field name'
+        assert !classText.contains('setHardness'): 'reobfJar retained the built-in-AT named method name'
+
+        new java.util.jar.JarFile(jarFile).withCloseable { jar ->
+            assert jar.manifest.mainAttributes.getValue('FMLAT') == 'accesstransformer.cfg'
+            assert jar.getEntry('META-INF/accesstransformer.cfg') != null
+        }
+    }
+}
+
+tasks.register('verifyAccessTransformers') {
+    dependsOn 'compileJava', 'extractDependencyAccessTransformers', dependencyAtJar
+    def extractedFile = layout.buildDirectory.file('moddev/dependencyATs.cfg')
+    inputs.file(extractedFile)
+    inputs.file(dependencyAtArchive)
+    doLast {
+        assert extractedFile.get().asFile.getText('UTF-8').contains('field_77992_b'):
+            'Dependency FMLAT was not extracted verbatim'
+
+        new java.util.jar.JarFile(dependencyAtArchive.get().asFile).withCloseable { jar ->
+            assert jar.manifest.mainAttributes.getValue('FMLAT') == 'dependency_at.cfg'
+            assert jar.getEntry('META-INF/dependency_at.cfg') != null
+        }
     }
 }
 
@@ -128,5 +176,5 @@ tasks.register('verifyRunLayout') {
 }
 
 tasks.named('check') {
-    dependsOn 'verifyReobfJar', 'verifyRunLayout'
+    dependsOn 'verifyAccessTransformers', 'verifyReobfJar', 'verifyRunLayout'
 }

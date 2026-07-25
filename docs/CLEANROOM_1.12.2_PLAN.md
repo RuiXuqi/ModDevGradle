@@ -162,11 +162,12 @@ This is not equivalent to setting `MOD_CLASSES` while leaving the same directori
 on the system classpath.
 
 Cleanroom 0.5.17 also requires Gradle's classes and resources outputs to remain
-distinct. `CleanroomModDiscoverer.addClasspathCandidates` groups output paths by
-source-set name, recognizes a resource output by its `resources/<sourceSet>`
-parent, and ignores a group with no resource directory. The Forge 1.12.2
-compatibility behavior that colocates resources with classes must therefore be
-limited to the standard runtime layout.
+distinct. Its modified
+`net.minecraftforge.fml.common.discovery.ModDiscoverer#findClasspathMods`
+groups output paths by source-set name, recognizes a resource output by its
+`resources/<sourceSet>` parent, and ignores a group with no resource directory.
+The Forge 1.12.2 compatibility behavior that colocates resources with classes
+must therefore be limited to the standard runtime layout.
 
 ### Reference implementation limits
 
@@ -560,6 +561,30 @@ Validate features independently rather than assuming Forge compatibility:
 4. Mixin AP/refmap and runtime config;
 5. multi-source-set and multi-project mod outputs;
 6. SRG reobf artifact running under an installed Cleanroom instance.
+
+The AT slice is complete. Dependency jars are scanned from all five transitive
+`mod*` buckets before remapping; their space-separated `FMLAT` entries are
+merged into one deterministic, always-rewritten NFRT input. Missing declared
+entries and AT read/write failures fail the task, while files named as jars that
+are not ZIP archives are ignored. Focused tests cover stale rules, same-name
+dependency collisions, manifest spacing, relocation stability, and I/O failures.
+
+Both the Cleanroom and Forge 1.12.2 fixtures compile direct accesses enabled by
+project, dependency, and built-in userdev ATs, then verify SRG names and packaged
+`FMLAT` metadata in `reobfJar`. Cleanroom 0.5.17-alpha also emitted
+`CLEANROOM_AT_SMOKE_OK` and reached the dedicated-server ready marker under Java
+25; the controlled run accepted `stop` and left no game JVM or port 25565
+listener. Forge passed the equivalent clean compile/reobf checks under Java 8,
+including dependency AT discovery through `modApi`. Both fixtures reused the
+Gradle configuration cache on the settled follow-up run.
+
+The post-AT dependency audit confirms that Cleanroom resolves ASM 9.10.1, Netty
+4.2.15.Final, Log4j 2.26.0, Guava 33.6.0-jre, OSHI 7.3.2, and JNA 5.19.1 rather
+than their Forge 1.12.2 counterparts. `asm-deprecated:7.1` is a Cleanroom-owned
+compatibility shim whose ASM dependencies resolve to 9.10.1, not an accidental
+old ASM runtime. The separate `asm-debug-all:5.2` dependency belongs only to the
+legacy Mixin annotation-processor configuration; reassess it with the Mixin
+fixture rather than changing it independently.
 
 Enable FG2 cache mirroring and old Forge coremod workarounds only where a real mod
 or Cleanroom behavior requires them. They are compatibility options in the Forge

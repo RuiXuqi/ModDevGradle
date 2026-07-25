@@ -17,6 +17,26 @@ neoFormRuntime {
     version = '2.0.27-legacy'
 }
 
+def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {
+    archiveBaseName = 'forge-dependency-at'
+    from('src/dependencyAt/resources/dependency_at.cfg') {
+        into 'META-INF'
+    }
+    manifest {
+        attributes 'FMLAT': 'dependency_at.cfg'
+    }
+}
+
+dependencies {
+    modApi files(dependencyAtJar)
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes 'FMLAT': 'accesstransformer.cfg'
+    }
+}
+
 mcpForge {
     enable {
         forgeVersion = '1.12.2-14.23.5.2860'
@@ -35,4 +55,50 @@ mcpForge {
             sourceSet(sourceSets.main)
         }
     }
+}
+
+def reobfJar = tasks.named('reobfJar')
+def dependencyAtArchive = dependencyAtJar.flatMap { it.archiveFile }
+
+tasks.register('verifyAccessTransformers') {
+    dependsOn 'compileJava', 'extractDependencyAccessTransformers', dependencyAtJar
+    def extractedFile = layout.buildDirectory.file('moddev/dependencyATs.cfg')
+    inputs.file(extractedFile)
+    inputs.file(dependencyAtArchive)
+    doLast {
+        assert extractedFile.get().asFile.getText('UTF-8').contains('field_77992_b'):
+            'Dependency FMLAT was not extracted from modApi'
+
+        new java.util.jar.JarFile(dependencyAtArchive.get().asFile).withCloseable { jar ->
+            assert jar.manifest.mainAttributes.getValue('FMLAT') == 'dependency_at.cfg'
+            assert jar.getEntry('META-INF/dependency_at.cfg') != null
+        }
+    }
+}
+
+tasks.register('verifyReobfJar') {
+    dependsOn reobfJar
+    inputs.file(reobfJar.flatMap { it.archiveFile })
+    doLast {
+        def jarFile = inputs.files.singleFile
+        def classBytes = new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+            zip.getInputStream(zip.getEntry('mymod1122/MyMod1122.class')).bytes
+        }
+        def classText = new String(classBytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+        assert classText.contains('field_77994_a'): 'reobfJar did not emit the project-AT SRG field name'
+        assert classText.contains('field_77992_b'): 'reobfJar did not emit the dependency-AT SRG field name'
+        assert classText.contains('func_149711_c'): 'reobfJar did not emit the built-in-AT SRG method name'
+        assert !classText.contains('stackSize'): 'reobfJar retained the project-AT named field name'
+        assert !classText.contains('animationsToGo'): 'reobfJar retained the dependency-AT named field name'
+        assert !classText.contains('setHardness'): 'reobfJar retained the built-in-AT named method name'
+
+        new java.util.jar.JarFile(jarFile).withCloseable { jar ->
+            assert jar.manifest.mainAttributes.getValue('FMLAT') == 'accesstransformer.cfg'
+            assert jar.getEntry('META-INF/accesstransformer.cfg') != null
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn 'verifyAccessTransformers', 'verifyReobfJar'
 }

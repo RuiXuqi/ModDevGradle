@@ -76,6 +76,12 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     public static final String CONFIGURATION_TOOL_ART = "autoRenamingToolRuntime";
     public static final String CONFIGURATION_TOOL_INSTALLERTOOLS = "installerToolsRuntime";
     private static final Pattern NFRT_VERSION_PATTERN = Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)");
+    private static final List<String> MOD_DEPENDENCY_PARENT_CONFIGURATIONS = List.of(
+            JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+            JavaPlugin.RUNTIME_ONLY_CONFIGURATION_NAME,
+            JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME,
+            JavaPlugin.API_CONFIGURATION_NAME,
+            JavaPlugin.COMPILE_ONLY_API_CONFIGURATION_NAME);
 
     private final MinecraftMappings namedMappings;
     private final MinecraftMappings srgMappings;
@@ -615,11 +621,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         // Loom-style transitive mod* configurations: a modImplementation dep pulls its own transitives (e.g.
         // CraftTweaker2-Main -> API -> ZenScript). Transitives resolve to the default SRG variant and are remapped to
         // named by the SRG->named transform, triggered because the classpath configurations request named (below).
-        createTransitiveRemappingConfiguration(project, project.getConfigurations().getByName(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME));
-        createTransitiveRemappingConfiguration(project, project.getConfigurations().getByName(JavaPlugin.RUNTIME_ONLY_CONFIGURATION_NAME));
-        createTransitiveRemappingConfiguration(project, project.getConfigurations().getByName(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME));
-        createTransitiveRemappingConfiguration(project, project.getConfigurations().getByName(JavaPlugin.API_CONFIGURATION_NAME));
-        createTransitiveRemappingConfiguration(project, project.getConfigurations().getByName(JavaPlugin.COMPILE_ONLY_API_CONFIGURATION_NAME));
+        for (var configurationName : MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
+            createTransitiveRemappingConfiguration(project, project.getConfigurations().getByName(configurationName));
+        }
 
         // Request the named variant on the classpath configurations so the SRG->named transform fires on every jar
         // in the graph. Non-MC libs (guava, etc.) have no SRG names, so the transform is a no-op/cache-hit for them.
@@ -660,7 +664,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                     MinecraftMappings.ATTRIBUTE,
                     project.getObjects().named(MinecraftMappings.class, MinecraftMappings.SRG));
         });
-        for (var name : new String[] { "modImplementation", "modCompileOnly", "modRuntimeOnly" }) {
+        for (var parentName : MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
+            var name = "mod" + StringUtils.capitalize(parentName);
             var bucket = project.getConfigurations().findByName(name);
             if (bucket != null) {
                 atScan.extendsFrom(bucket);
@@ -671,12 +676,12 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 "extractDependencyAccessTransformers", ExtractDependencyAccessTransformers.class, task -> {
                     task.setGroup(Branding.MDG.internalTaskGroup());
                     task.setDescription("Extracts Access Transformers declared via FMLAT manifests in dependency jars (FG2/RFG parity).");
-                    task.getOutputDirectory().set(project.getLayout().getBuildDirectory().dir("moddev/dependencyATs"));
+                    task.getOutputFile().set(project.getLayout().getBuildDirectory().file("moddev/dependencyATs.cfg"));
                     task.getDependencies().from(atScan);
                 });
 
         var lfExt = project.getExtensions().getByType(McpForgeExtension.class);
-        lfExt.getAccessTransformers().from(extractDepAts.map(t -> t.getOutputDirectory().getAsFileTree()));
+        lfExt.getAccessTransformers().from(extractDepAts.flatMap(ExtractDependencyAccessTransformers::getOutputFile));
         project.getTasks().withType(CreateMinecraftArtifacts.class).configureEach(t -> t.dependsOn(extractDepAts));
     }
 

@@ -52,6 +52,20 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
+    void dependencyAccessTransformerScanIncludesEveryModDependencyBucket() {
+        enableForge1122();
+
+        assertThat(project.getConfigurations().getByName("mcpAccessTransformerScan").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .containsExactlyInAnyOrder(
+                        "modImplementation",
+                        "modRuntimeOnly",
+                        "modCompileOnly",
+                        "modApi",
+                        "modCompileOnlyApi");
+    }
+
+    @Test
     void forge1122ClientUsesLegacyRuntimeContract() throws IOException {
         var run = extension.getRuns().create("client");
         run.client();

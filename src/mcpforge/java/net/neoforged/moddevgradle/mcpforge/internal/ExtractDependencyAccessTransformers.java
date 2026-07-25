@@ -4,50 +4,63 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
-import java.util.jar.Manifest;
+import java.util.stream.Collectors;
+import java.util.zip.ZipException;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
-import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.tasks.InputFiles;
-import org.gradle.api.tasks.OutputDirectory;
+import org.gradle.api.tasks.OutputFile;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
 /**
  * Extracts Access Transformer {@code .cfg} files declared via the {@code FMLAT} manifest attribute in dependency jars.
  *
  * <p>FML's contract: a mod/coremod jar may carry {@code FMLAT: <space-separated cfg basenames>}, each at
- * {@code META-INF/<name>} inside the jar. MDG has no runtime AT class-transformer (it runs the recompiled MC jar
- * directly), so dependency ATs must be applied at build time — the extracted cfgs are fed into the
+ * {@code META-INF/<name>} inside the jar. Development runs do not discover ordinary classpath dependency jars as
+ * FML mod candidates, so dependency ATs must be applied at build time. The extracted cfgs are fed into the
  * {@code accessTransformers} DataFileCollection so NFRT bakes them in via {@code --access-transformer}.
  *
- * <p>AT files use SRG member names and are extracted verbatim (only CRLF→LF normalization); NFRT renames
- * SRG→MCP during recompilation.
+ * <p>AT files use SRG member names. Their line endings are normalized and a missing final newline is added so files
+ * can be merged without joining adjacent rules. NFRT renames SRG to MCP during recompilation.
  */
 public abstract class ExtractDependencyAccessTransformers extends DefaultTask {
-
     private static final Attributes.Name FMLAT = new Attributes.Name("FMLAT");
 
-    /** Dependency jars to scan for {@code FMLAT} declarations (typically compileClasspath + runtimeClasspath). */
+    /** Raw mod dependency jars to scan for {@code FMLAT} declarations. */
     @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getDependencies();
 
-    /** Directory where extracted AT cfgs are written: one file per (jar, at) pair. */
-    @OutputDirectory
-    public abstract DirectoryProperty getOutputDirectory();
+    /** File containing all dependency AT rules. */
+    @OutputFile
+    public abstract RegularFileProperty getOutputFile();
 
     @TaskAction
     public void extract() throws IOException {
-        var outDir = getOutputDirectory().get().getAsFile().toPath();
-        Files.createDirectories(outDir);
+        var outputFile = getOutputFile().get().getAsFile().toPath();
+        Files.createDirectories(outputFile.getParent());
+        var extracted = new ArrayList<ExtractedAccessTransformer>();
 
         for (var file : getDependencies().getFiles()) {
-            if (file == null || !file.isFile() || !file.getName().toLowerCase().endsWith(".jar")) {
+            if (file == null || !file.isFile() || !file.getName().toLowerCase(Locale.ROOT).endsWith(".jar")) {
                 continue;
             }
-            try (var jar = new JarFile(file, false)) {
+            JarFile openedJar;
+            try {
+                openedJar = new JarFile(file, false);
+            } catch (ZipException ignored) {
+                // The configuration can contain non-jar files despite the extension; those are not AT candidates.
+                continue;
+            }
+            try (var jar = openedJar) {
                 var manifest = jar.getManifest();
                 if (manifest == null) {
                     continue;
@@ -56,7 +69,6 @@ public abstract class ExtractDependencyAccessTransformers extends DefaultTask {
                 if (atNames == null || atNames.isBlank()) {
                     continue;
                 }
-                var jarBase = stripExtension(file.getName());
                 for (var rawName : atNames.split(" ")) {
                     var atName = rawName.trim();
                     if (atName.isEmpty()) {
@@ -64,29 +76,30 @@ public abstract class ExtractDependencyAccessTransformers extends DefaultTask {
                     }
                     var entry = jar.getEntry("META-INF/" + atName);
                     if (entry == null) {
-                        getLogger().warn("Dependency AT '{}!META-INF/{}' not found, skipping.", file.getName(), atName);
-                        continue;
+                        throw new IOException("Declared dependency AT not found: "
+                                + file.getName() + "!META-INF/" + atName);
                     }
                     String content;
                     try (InputStream in = jar.getInputStream(entry)) {
-                        content = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("\r\n", "\n");
+                        content = new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                                .replace("\r\n", "\n")
+                                .replace('\r', '\n');
+                        if (!content.isEmpty() && !content.endsWith("\n")) {
+                            content += "\n";
+                        }
                     }
-                    var outFile = outDir.resolve(jarBase + "-" + sanitize(atName) + ".cfg");
-                    Files.writeString(outFile, content, StandardCharsets.UTF_8);
+                    extracted.add(new ExtractedAccessTransformer(atName, content));
                     getLogger().lifecycle("Extracted dependency AT '{}' from {}", atName, file.getName());
                 }
-            } catch (IOException ignored) {
-                // Not a readable jar — skip.
             }
         }
+        extracted.sort(Comparator.comparing(ExtractedAccessTransformer::atName)
+                .thenComparing(ExtractedAccessTransformer::content));
+        Files.writeString(
+                outputFile,
+                extracted.stream().map(ExtractedAccessTransformer::content).collect(Collectors.joining()),
+                StandardCharsets.UTF_8);
     }
 
-    private static String stripExtension(String name) {
-        var i = name.lastIndexOf('.');
-        return i > 0 ? name.substring(0, i) : name;
-    }
-
-    private static String sanitize(String s) {
-        return s.replaceAll("[^A-Za-z0-9._-]", "_");
-    }
+    private record ExtractedAccessTransformer(String atName, String content) {}
 }
