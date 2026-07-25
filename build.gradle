@@ -117,7 +117,7 @@ dependencies {
     compileOnly "com.intellij:annotations:9.0.4"
     testCompileOnly "com.intellij:annotations:9.0.4"
     shaded "com.google.code.gson:gson:2.11.0"
-    shaded "org.ow2.asm:asm-commons:9.7.1"
+    shaded "org.ow2.asm:asm-commons:9.10.1"
     shaded "org.tukaani:xz:1.10"
     implementation "gradle.plugin.org.jetbrains.gradle.plugin.idea-ext:gradle-idea-ext:1.2"
     shaded "net.neoforged:EclipseLaunchConfigs:0.1.11"

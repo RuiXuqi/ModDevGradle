@@ -586,6 +586,14 @@ old ASM runtime. The separate `asm-debug-all:5.2` dependency belongs only to the
 legacy Mixin annotation-processor configuration; reassess it with the Mixin
 fixture rather than changing it independently.
 
+The final plugin-side audit updates MDG's independently shaded `asm-commons`
+from 9.7.1 to 9.10.1 so its bytecode library supports the same current class-file
+range. It deliberately leaves Forge's isolated `asm-debug-all:5.2`, Guava, and
+Gson Mixin annotation-processor helpers unchanged: they are not present on the
+Cleanroom annotation-processor or game runtime classpaths, and replacing that
+legacy compatibility set is a separate Forge/Mixin migration rather than part of
+Cleanroom support.
+
 The Java coremod slice is complete. Cleanroom now enables the existing coremod
 compatibility capability without enabling either ForgeGradle 2 cache mirroring or
 the Forge splash workaround. Project `coreModPluginPath`/`coreModClass` values
