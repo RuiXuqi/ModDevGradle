@@ -7,6 +7,8 @@ repositories {
     mavenLocal()
 }
 
+evaluationDependsOn(':cleanroom1122companion')
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(25)
@@ -26,6 +28,7 @@ def mixinRefmapName = 'mixins.cleanroomtest.refmap.json'
 
 sourceSets {
     dependencyCoremod
+    multiSource
 }
 
 def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {
@@ -78,6 +81,8 @@ mcpForge {
     mods {
         cleanroomtest {
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.multiSource)
+            sourceSet(project(':cleanroom1122companion').sourceSets.main)
         }
     }
 }
@@ -91,8 +96,16 @@ def clientLaunchScript = tasks.named('createClientLaunchScript')
 def serverLaunchScript = tasks.named('createServerLaunchScript')
 def modDevDirectory = layout.buildDirectory.dir('moddev')
 def mainOutput = sourceSets.main.output
+def multiSourceOutput = sourceSets.multiSource.output
+def companionProject = project(':cleanroom1122companion')
+def companionSourceSet = companionProject.sourceSets.main
+def companionOutput = companionSourceSet.output
 def mainClassesDirectory = sourceSets.main.java.destinationDirectory
 def mainResourcesDirectory = layout.buildDirectory.dir('resources/main')
+def multiSourceProbe = sourceSets.multiSource.java.destinationDirectory.file('cleanroomtest/multisource/MultiSourceProbe.class')
+def multiSourceMarker = layout.buildDirectory.file('resources/multiSource/cleanroomtest/multi-source.marker')
+def companionProbe = companionSourceSet.java.destinationDirectory.file('cleanroomtest/companion/CompanionProbe.class')
+def companionMarker = companionProject.layout.buildDirectory.file('resources/main/cleanroomtest/companion.marker')
 def generatedMixinRefmap = layout.buildDirectory.file("mixin/${mixinRefmapName}")
 def generatedMixinMappings = layout.buildDirectory.file("mixin/${mixinRefmapName}.mappings.srg")
 def runtimeMixinRefmap = mainResourcesDirectory.map { it.file(mixinRefmapName) }
@@ -166,7 +179,7 @@ tasks.register('verifyAccessTransformers') {
 tasks.register('verifyRunLayout') {
     dependsOn clientLaunchScript, serverLaunchScript, 'prepareMixinRunResources'
     inputs.files(clientLaunchScript, serverLaunchScript)
-    inputs.files(mainOutput)
+    inputs.files(mainOutput, multiSourceOutput, companionOutput)
     inputs.file(runtimeMixinRefmap)
     inputs.dir(earlyMixinResources)
     doLast {
@@ -176,6 +189,14 @@ tasks.register('verifyRunLayout') {
         ] as Set
         assert mainOutput.files == expectedOutputs:
             'Cleanroom discovery requires distinct classes and resources output directories'
+        def allModOutputs = [mainOutput, multiSourceOutput, companionOutput]
+            .collectMany { it.files }
+            .toSet()
+        assert allModOutputs.size() == 6:
+            "Cleanroom multi-source/project fixture must expose six distinct output directories: ${allModOutputs}"
+        [multiSourceProbe, multiSourceMarker, companionProbe, companionMarker].each { output ->
+            assert output.get().asFile.isFile(): "Cleanroom multi-output fixture did not build ${output.get().asFile}"
+        }
         assert runtimeMixinRefmap.get().asFile.isFile():
             'Cleanroom development runs require the generated Mixin refmap in the resources output'
         assert runtimeMixinRefmap.get().asFile.bytes == generatedMixinRefmap.get().asFile.bytes:
@@ -225,7 +246,7 @@ tasks.register('verifyRunLayout') {
             assert count('cleanroom-dependency-at.jar') == 1:
                 "${runName} dependency coremod must appear once in crl.dev.extrapath"
             assert !scriptText.contains('-Dfml.modFolders='): "${runName} script must not use fml.modFolders"
-            mainOutput.files.each { output ->
+            allModOutputs.each { output ->
                 def outputPath = output.absolutePath
                 def escapedOutputPath = outputPath.replace('\\', '\\\\')
                 assert !classpathText.contains(escapedOutputPath): "${outputPath} remained on the ${runName} system classpath"

@@ -690,6 +690,37 @@ compile/AT/reobf regression both reused Gradle's configuration cache; the Forge
 fixture was temporarily tested with available NFRT `2.0.29-legacy` and restored
 to its committed `2.0.27-legacy` coordinate afterward.
 
+The multi-output slice is complete. One `ModModel` now combines the Cleanroom
+fixture's `main` and `multiSource` source sets with the `main` source set of a
+separate Java 25 companion project. The client and server launch fixtures require
+all six classes/resources directories to be absent from the parent classpath and
+present exactly once in `crl.dev.extrapath`; they also require the probe classes
+and marker resources to have been built. This uses the same repeated
+`mod.sourceSet(...)` model as modern MDG rather than representing project outputs
+as runtime mod jars. VS Code now registers the `classes` task for every loaded
+mod source set, including source sets owned by another project, while retaining
+its Cleanroom classpath override. The settled layout task reused Gradle's
+configuration cache. A controlled development server loaded both probes and
+resources, emitted `CLEANROOM_MULTI_SOURCE_SET_SMOKE_OK` and
+`CLEANROOM_MULTI_PROJECT_SMOKE_OK`, reached `Done`, accepted `stop`, and left no
+game JVM or port 25565 listener.
+
+The installed-SRG slice is also complete. The official Cleanroom
+`0.5.17-alpha` installer created an isolated server, and the fixture's SRG
+`reobfJar` plus its dependency-AT/coremod jar were placed in the ordinary
+`mods/` directory. The server was launched with Java 25 using only
+`java -jar cleanroom-0.5.17-alpha.jar nogui`; its process command line contained
+none of `crl.dev.extrapath`, `crl.dev.mixin`, `mixin.env.remapRefMap`, or
+`mixin.env.refMapRemappingFile`. The install's `forge_early.cfg` disabled the
+optional Fugue/Scalar presence warning instead of preselecting it with a
+development JVM property. Cleanroom discovered the manifest coremods, applied
+the dependency and project ATs, consumed the packaged `MixinConfigs`/refmap, and
+emitted the two coremod markers, `CLEANROOM_AT_SMOKE_OK`, and
+`CLEANROOM_MIXIN_SMOKE_OK`. It reached `Done`, accepted `stop`, exited with code
+0, and left no game JVM or port 25565 listener. The development-only multi-output
+markers were absent, confirming that the installed jar did not depend on source
+directories or development discovery properties.
+
 Modern Forge JavaScript coremods are not supported by Cleanroom 0.5.17-alpha.
 Its `CoreModManager` consumes only manifest `FMLCorePlugin` declarations and the
 distribution contains neither the `META-INF/coremods.json` loading path nor an

@@ -6,10 +6,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import net.neoforged.moddevgradle.dsl.ModModel;
 import net.neoforged.moddevgradle.dsl.RunModel;
 import net.neoforged.vsclc.BatchedLaunchWriter;
 import net.neoforged.vsclc.attribute.ConsoleType;
@@ -18,7 +21,9 @@ import net.neoforged.vsclc.attribute.PathLike;
 import net.neoforged.vsclc.attribute.ShortCmdBehaviour;
 import net.neoforged.vsclc.writer.WritingMode;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.jvm.toolchain.JavaLauncher;
 import org.slf4j.Logger;
@@ -94,7 +99,12 @@ final class VsCodeIntegration extends EclipseIntegration {
                         project, run.getLoadedMods(), null, layout, run.getSourceSet())
                 : getModFoldersProvider(project, run.getLoadedMods(), null, layout);
         if (layout.excludesModOutputs()) {
-            eclipseModel.autoBuildTasks(project.getTasks().named(run.getSourceSet().get().getClassesTaskName()));
+            var sourceSets = new ArrayList<SourceSet>();
+            sourceSets.add(run.getSourceSet().get());
+            run.getLoadedMods().get().stream()
+                    .map(ModModel::getModSourceSets)
+                    .forEach(modSourceSets -> sourceSets.addAll(modSourceSets.get()));
+            eclipseModel.autoBuildTasks(sourceSetBuildTasks(project, sourceSets).toArray());
         }
         var launchClasspath = layout.excludesModOutputs()
                 ? RunUtils.getLaunchClasspath(project, run.getSourceSet(), modFoldersProvider)
@@ -118,6 +128,15 @@ final class VsCodeIntegration extends EclipseIntegration {
                     .toList());
         }
         return true;
+    }
+
+    static List<TaskProvider<Task>> sourceSetBuildTasks(Project project, Iterable<SourceSet> sourceSets) {
+        var uniqueSourceSets = new LinkedHashSet<SourceSet>();
+        sourceSets.forEach(uniqueSourceSets::add);
+        return uniqueSourceSets.stream()
+                .map(sourceSet -> RunUtils.findSourceSetProject(project, sourceSet)
+                        .getTasks().named(sourceSet.getClassesTaskName()))
+                .toList();
     }
 
     static String configurationName(String runIdeName, String projectName) {

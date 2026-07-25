@@ -193,8 +193,8 @@ public abstract class MixinExtension {
                 });
         earlyRunClasspath
                 .from(getConfigs().map(configs -> configs.isEmpty()
-                        ? java.util.List.of()
-                        : java.util.List.of(outputDirectory.get().getAsFile())))
+                        ? project.files()
+                        : project.files(outputDirectory)))
                 .builtBy(task);
         return task;
     }

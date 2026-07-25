@@ -5,13 +5,40 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.gson.JsonParser;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import net.neoforged.vsclc.BatchedLaunchWriter;
 import net.neoforged.vsclc.writer.WritingMode;
+import org.gradle.api.plugins.JavaPlugin;
+import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class VsCodeIntegrationTest {
+    @Test
+    void buildsEveryLoadedModSourceSetAcrossProjects(@TempDir Path tempDir) throws Exception {
+        var rootDir = Files.createDirectory(tempDir.resolve("root"));
+        var childDir = Files.createDirectory(rootDir.resolve("child"));
+        var root = ProjectBuilder.builder().withProjectDir(rootDir.toFile()).build();
+        var child = ProjectBuilder.builder()
+                .withName("child")
+                .withParent(root)
+                .withProjectDir(childDir.toFile())
+                .build();
+        root.getPlugins().apply(JavaPlugin.class);
+        child.getPlugins().apply(JavaPlugin.class);
+
+        var rootSourceSets = root.getExtensions().getByType(SourceSetContainer.class);
+        var main = rootSourceSets.getByName("main");
+        var feature = rootSourceSets.create("feature");
+        var childMain = child.getExtensions().getByType(SourceSetContainer.class).getByName("main");
+
+        assertThat(VsCodeIntegration.sourceSetBuildTasks(root, List.of(main, feature, childMain, main)))
+                .extracting(task -> task.get().getPath())
+                .containsExactly(":classes", ":featureClasses", ":child:classes");
+    }
+
     @Test
     void scopesCustomNamesSoTheWriterRetainsSameNamedRunsFromDifferentProjects(@TempDir Path tempDir) throws Exception {
         writeConfiguration(tempDir, "cleanroom", "Client");

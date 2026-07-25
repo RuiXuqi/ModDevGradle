@@ -12,4 +12,5 @@ include 'nonmc'
 
 if (providers.gradleProperty('includeCleanroom1122').orNull == 'true') {
     include 'cleanroom1122'
+    include 'cleanroom1122companion'
 }
