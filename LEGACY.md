@@ -72,6 +72,60 @@ mcpForge {
 }
 ```
 
+### Cleanroom 1.12.2
+
+Cleanroom support uses the same isolated MCP toolchain plugin. The currently verified Cleanroom version is
+`0.5.17-alpha`; both the mod project and game runs require Java 25.
+
+```groovy
+plugins {
+    id 'net.neoforged.moddev.mcpforge' version '<version>'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+neoFormRuntime {
+    version = '2.0.29-legacy'
+}
+
+mcpForge {
+    enable {
+        cleanroomVersion = '0.5.17-alpha'
+        mcpMappings = 'de.oceanlabs.mcp:mcp_stable:39-1.12@zip'
+    }
+
+    runs {
+        client { client() }
+        server { server() }
+    }
+
+    mods {
+        examplemod {
+            sourceSet sourceSets.main
+        }
+    }
+}
+```
+
+NFRT `2.0.29-legacy` is not published remotely yet. Until it is available from the configured repositories,
+publish the matching `legacy` branch of NeoFormRuntime to Maven Local and add `mavenLocal()` to the project's
+repositories. This is a pre-release provisioning requirement, not a repository that the plugin adds globally.
+The Gradle daemon itself should run on Java 21; MDG uses the project toolchain to compile and launch Cleanroom
+with Java 25.
+
+MDG reads Cleanroom's userdev and installer metadata to select LWJGL 3.4.1 modules and exactly one matching
+native classifier for the current operating system and architecture; do not add LWJGL 2 or native jars manually.
+The full client and server runtime smoke tests currently cover Windows x86_64. Other supported native classifiers
+are selected from the same metadata but have not received the same end-to-end runtime smoke coverage yet.
+
+Cleanroom development runs keep mod outputs and runtime mod jars off the parent JVM classpath and expose them
+through `crl.dev.extrapath`. MDG configures this automatically for Gradle and IDE-delegated runs. The
+`reobfJar` output uses SRG names and is the artifact to install or publish.
+
 ## Reobfuscating artifacts
 Forge used SRG mappings as intermediary mappings in 1.20.1 and below. While your mod is developed against the mappings provided
 by Mojang (known as official mappings), you need to reobfuscate it to SRG mappings for it to work in production.  

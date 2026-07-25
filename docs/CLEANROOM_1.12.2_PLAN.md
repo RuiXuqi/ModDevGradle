@@ -1,8 +1,10 @@
 # Minecraft 1.12.2 Cleanroom support plan
 
-Status: implementation in progress on `adapt-legacy-1.12.2`, based on Unimined
-`lts/1.4`, RetroFuturaGradle `master`, Cleanroom 0.5.17-alpha, and
-NeoFormRuntime 2.0.29-legacy artifacts inspected and executed on 2026-07-14.
+Status: implementation complete and locally verified on `adapt-legacy-1.12.2`;
+remote publication of NeoFormRuntime 2.0.29-legacy and Cleanroom CI enablement
+remain external delivery prerequisites. The implementation is based on Unimined
+`lts/1.4`, RetroFuturaGradle `master`, Cleanroom 0.5.17-alpha, and NeoFormRuntime
+2.0.29-legacy artifacts inspected and executed on 2026-07-14.
 
 This document separates verified facts from proposed design and open experiments.
 It is intended to be the implementation handoff for adding Cleanroom support after
@@ -25,9 +27,10 @@ where the distributions actually differ:
 3. launch protocol and runtime Java;
 4. optional ForgeGradle 2 compatibility behavior.
 
-The first supported Cleanroom line should be the current 0.5.x artifact layout.
-Older 0.3.x support is a separate compatibility decision because Unimined's only
-automated sample still targets 0.3.0-alpha and does not represent current metadata.
+The first supported Cleanroom release is exactly 0.5.17-alpha, which uses the
+current 0.5.x artifact layout. Supporting any additional 0.5.x or older 0.3.x
+release is a separate compatibility decision; Unimined's only automated sample
+still targets 0.3.0-alpha and does not represent current metadata.
 
 ## Verified baseline
 
@@ -469,7 +472,7 @@ existing Forge CI fixture therefore remains on the remotely resolvable 2.0.27
 baseline. A Cleanroom fixture must provision or resolve 2.0.29-legacy reproducibly
 before pinning it in CI; `mavenLocal()` alone is not an acceptable committed setup.
 
-### Phase 2: introduce the platform seam
+### Phase 2: introduce the platform seam (complete)
 
 1. Add `cleanroomVersion` and mutual-exclusion validation.
 2. Add `McpPlatformResolver` and immutable resolved profiles.
@@ -478,7 +481,7 @@ before pinning it in CI; `mavenLocal()` alone is not an acceptable committed set
 4. Replace global `McpToolchainHooks` lookup where practical with the resolved
    profiles passed to workflows.
 
-### Phase 3: Cleanroom artifacts and metadata
+### Phase 3: Cleanroom artifacts and metadata (complete)
 
 1. Add content-filtered Cleanroom releases/snapshots and Arcseekers repositories.
 2. Register the Cleanroom component metadata adapter. The adapter reads both the
@@ -509,7 +512,7 @@ OS/architecture exclusions remain Phase 4 work; the installer JSON is already
 parsed and validated at metadata-rule execution so that work uses the same
 structured contract.
 
-### Phase 4: Java 25, libraries, and run layout
+### Phase 4: Java 25, libraries, and run layout (complete)
 
 1. Split tools/runtime Java selection and set Cleanroom to 25.
 2. Add vanilla conflict exclusions and metadata-driven runtime libraries.
@@ -551,7 +554,7 @@ Phase 4 is locally verified for Cleanroom 0.5.17-alpha on Windows x86_64:
   Java 8, colocated resources, `MOD_CLASSES`/`fml.modFolders`, compile, reobf,
   prepare, launch-script generation, and configuration-cache reuse all passed.
 
-### Phase 5: compatibility features
+### Phase 5: compatibility features (complete)
 
 Validate features independently rather than assuming Forge compatibility:
 
@@ -776,15 +779,17 @@ adapter, not defaults for every MCP platform.
 | Config cache | compile, reobf, prepare client, and prepare server reuse configuration cache |
 | IDEs | IntelliJ plus at least one generated Eclipse/VS Code launch uses Java 25 and the same classpath partition |
 
-Test both the minimum declared Cleanroom version and the latest supported version.
-Pin versions in CI; a separate scheduled job may probe the latest release.
+The current support boundary is exactly the verified `0.5.17-alpha` release, so
+the minimum and latest supported versions are presently the same. Pin that
+version when the Cleanroom fixture becomes CI-reproducible; a separate scheduled
+job may probe later releases without silently widening the support claim.
 
 ## Open experiment
 
-Which older Cleanroom release is the minimum worth supporting under the current
-artifact schema? The first supported line remains 0.5.x until an older release is
-validated independently; the 0.3.0-alpha Unimined sample is not sufficient
-evidence.
+Which additional Cleanroom releases are worth supporting under the current
+artifact schema? Do not widen the current `0.5.17-alpha` boundary until another
+release is validated independently; the 0.3.0-alpha Unimined sample is not
+sufficient evidence.
 
 ## Explicit non-goals
 
