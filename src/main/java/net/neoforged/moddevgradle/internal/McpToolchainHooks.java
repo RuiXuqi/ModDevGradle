@@ -1,7 +1,10 @@
 package net.neoforged.moddevgradle.internal;
 
+import java.util.Map;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.dsl.DependencyFactory;
+import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.provider.Provider;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -44,6 +47,14 @@ public interface McpToolchainHooks {
     default boolean needsLegacyForgeSplashDisabled(String minecraftVersion) {
         return false;
     }
+
+    /** Adds toolchain-provided properties to a run while preserving user-configured values. */
+    default Provider<Map<String, String>> prepareRunSystemProperties(Provider<Map<String, String>> systemProperties) {
+        return systemProperties;
+    }
+
+    /** Adds toolchain-provided mod artifacts that must be loaded through the run's discovery path. */
+    default void configureAdditionalRunDiscoveryPaths(ConfigurableFileCollection discoveryPaths) {}
 
     /** Retrieves the hooks registered on the project, or {@link #NOOP} if none. */
     static McpToolchainHooks get(org.gradle.api.Project project) {

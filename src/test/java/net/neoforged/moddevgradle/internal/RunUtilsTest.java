@@ -63,9 +63,11 @@ class RunUtilsTest {
 
         assertThat(fixture.launchClasspath().getFiles())
                 .containsExactlyInAnyOrder(fixture.dependencyJar(), fixture.unrelatedDirectory())
-                .doesNotContain(fixture.modClasses(), fixture.modResources());
+                .doesNotContain(fixture.modClasses(), fixture.modResources(), fixture.runtimeModJar());
         assertThat(fixture.modFolders().getArgument())
-                .isEqualTo("-Dcrl.dev.extrapath=" + List.of(fixture.modClasses(), fixture.modResources()).stream()
+                .isEqualTo("-Dcrl.dev.extrapath=" + List.of(
+                                fixture.modClasses(), fixture.modResources(), fixture.runtimeModJar())
+                        .stream()
                         .map(File::getAbsolutePath)
                         .sorted()
                         .collect(java.util.stream.Collectors.joining(File.pathSeparator)));
@@ -80,7 +82,9 @@ class RunUtilsTest {
         var modResources = tempDir.resolve("mod-resources").toFile();
         var unrelatedDirectory = tempDir.resolve("unrelated-directory-dependency").toFile();
         var dependencyJar = tempDir.resolve("dependency.jar").toFile();
-        var runtimeFiles = List.of(modClasses, modResources, unrelatedDirectory, dependencyJar);
+        var runtimeModJar = tempDir.resolve("runtime-mod.jar").toFile();
+        var absentModJar = tempDir.resolve("absent-mod.jar").toFile();
+        var runtimeFiles = List.of(modClasses, modResources, unrelatedDirectory, dependencyJar, runtimeModJar);
         sourceSet.setRuntimeClasspath(project.files(runtimeFiles));
 
         var modFolder = project.getObjects().newInstance(ModFolder.class);
@@ -88,6 +92,8 @@ class RunUtilsTest {
         var modFolders = project.getObjects().newInstance(ModFoldersProvider.class);
         modFolders.getModFolders().set(Map.of("test", modFolder));
         modFolders.getLayout().set(layout);
+        modFolders.getAdditionalDiscoveryPaths().from(runtimeModJar, absentModJar);
+        modFolders.getRuntimeClasspath().from(sourceSet.getRuntimeClasspath());
 
         var launchClasspath = RunUtils.getLaunchClasspath(
                 project,
@@ -99,6 +105,7 @@ class RunUtilsTest {
                 modResources,
                 unrelatedDirectory,
                 dependencyJar,
+                runtimeModJar,
                 modFolders,
                 launchClasspath);
     }
@@ -109,6 +116,7 @@ class RunUtilsTest {
             File modResources,
             File unrelatedDirectory,
             File dependencyJar,
+            File runtimeModJar,
             ModFoldersProvider modFolders,
             org.gradle.api.file.FileCollection launchClasspath) {}
 }

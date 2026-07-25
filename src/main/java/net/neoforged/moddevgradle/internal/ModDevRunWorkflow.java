@@ -336,7 +336,8 @@ public class ModDevRunWorkflow {
                 // This will explicitly be replaced in RunUtils to make this work for IDEs
                 run.getEnvironment().put("MOD_CLASSES", RunUtils.getGradleModFoldersProvider(project, run.getLoadedMods(), null).getClassesArgument());
             }
-            var modFoldersProvider = RunUtils.getGradleModFoldersProvider(project, run.getLoadedMods(), null, layout);
+            var modFoldersProvider = RunUtils.getGradleModFoldersProvider(
+                    project, run.getLoadedMods(), null, layout, run.getSourceSet());
             if (!templateParameters.isEmpty()) {
                 run.getEnvironment().putAll(getUserDevEnvironment(
                         project,
@@ -515,10 +516,11 @@ public class ModDevRunWorkflow {
                 task.getLegacyClasspathFile().set(legacyClasspathFile);
             }
             task.getAssetProperties().set(assetPropertiesFile);
-            task.getSystemProperties().set(run.getSystemProperties().map(props -> {
+            var runSystemProperties = run.getSystemProperties().map(props -> {
                 props = new HashMap<>(props);
                 return props;
-            }));
+            });
+            task.getSystemProperties().set(McpToolchainHooks.get(project).prepareRunSystemProperties(runSystemProperties));
             task.getMainClass().set(run.getMainClass());
             task.getProgramArguments().set(run.getProgramArguments());
             task.getJvmArguments().set(run.getJvmArguments());
@@ -542,7 +544,7 @@ public class ModDevRunWorkflow {
             task.getVmArgsFile().set(prepareRunTask.get().getVmArgsFile().map(d -> d.getAsFile().getAbsolutePath()));
             task.getProgramArgsFile().set(prepareRunTask.get().getProgramArgsFile().map(d -> d.getAsFile().getAbsolutePath()));
             task.getEnvironment().set(run.getEnvironment());
-            task.getModFolders().set(modFoldersProvider);
+            task.getDiscoveryArgument().set(project.provider(modFoldersProvider::getArgument));
             task.getJavaExecutable().set(runtimeLauncher.map(
                     launcher -> launcher.getExecutablePath().getAsFile().getAbsolutePath()));
         });

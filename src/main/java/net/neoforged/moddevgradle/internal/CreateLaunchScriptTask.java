@@ -25,11 +25,12 @@ import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
-import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputFile;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.jvm.toolchain.JavaToolchainService;
 
@@ -66,12 +67,12 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
     /**
      * Set to the desired Java runtime classpath.
      */
-    @Classpath
     @InputFiles
+    @PathSensitive(PathSensitivity.ABSOLUTE)
     abstract ConfigurableFileCollection getRuntimeClasspath();
 
     @Input
-    abstract Property<ModFoldersProvider> getModFolders();
+    abstract Property<String> getDiscoveryArgument();
 
     /**
      * @see RunModel#getEnvironment()
@@ -108,7 +109,7 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
                 getJavaExecutable().get(),
                 getClasspathArgsFile().get().getAsFile(),
                 new File(getVmArgsFile().get()),
-                getModFolders().get().getArgument(),
+                getDiscoveryArgument().get(),
                 new File(getProgramArgsFile().get()));
 
         var os = OperatingSystem.current();

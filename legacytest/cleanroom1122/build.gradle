@@ -17,34 +17,54 @@ neoFormRuntime {
     version = '2.0.29-legacy'
 }
 
+def cleanroomArtifactVersion = '0.5.17-alpha'
+def coreModPluginClass = 'cleanroomtest.coremod.CleanroomCorePlugin'
+def dependencyCoreModPluginClass = 'cleanroomtest.coremod.CleanroomDependencyCorePlugin'
+
+sourceSets {
+    dependencyCoremod
+}
+
 def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {
     archiveBaseName = 'cleanroom-dependency-at'
+    from(sourceSets.dependencyCoremod.output)
     from('src/dependencyAt/resources/dependency_at.cfg') {
         into 'META-INF'
     }
     manifest {
-        attributes 'FMLAT': 'dependency_at.cfg'
+        attributes(
+            'FMLAT': 'dependency_at.cfg',
+            'FMLCorePlugin': dependencyCoreModPluginClass
+        )
     }
 }
 
 dependencies {
-    modImplementation files(dependencyAtJar)
+    dependencyCoremodCompileOnly "com.cleanroommc:cleanroom:${cleanroomArtifactVersion}:universal"
+    modRuntimeOnly files(dependencyAtJar)
 }
 
 tasks.named('jar', Jar) {
     manifest {
-        attributes 'FMLAT': 'accesstransformer.cfg'
+        attributes(
+            'FMLAT': 'accesstransformer.cfg',
+            'FMLCorePlugin': coreModPluginClass,
+            'FMLCorePluginContainsFMLMod': true
+        )
     }
 }
 
 mcpForge {
     enable {
-        cleanroomVersion = '0.5.17-alpha'
+        cleanroomVersion = cleanroomArtifactVersion
         mcpMappings = 'de.oceanlabs.mcp:mcp_stable:39-1.12@zip'
     }
     runs {
         client { client() }
-        server { server() }
+        server {
+            server()
+            systemProperty 'fml.queryResult', 'confirm'
+        }
     }
     mods {
         cleanroomtest {
@@ -52,6 +72,9 @@ mcpForge {
         }
     }
 }
+
+// Deliberately configured after enable to verify legacy project properties are captured at the end of configuration.
+ext.coreModPluginPath = coreModPluginClass
 
 def reobfJar = tasks.named('reobfJar')
 def dependencyAtArchive = dependencyAtJar.flatMap { it.archiveFile }
@@ -81,6 +104,8 @@ tasks.register('verifyReobfJar') {
 
         new java.util.jar.JarFile(jarFile).withCloseable { jar ->
             assert jar.manifest.mainAttributes.getValue('FMLAT') == 'accesstransformer.cfg'
+            assert jar.manifest.mainAttributes.getValue('FMLCorePlugin') == coreModPluginClass
+            assert jar.manifest.mainAttributes.getValue('FMLCorePluginContainsFMLMod') == 'true'
             assert jar.getEntry('META-INF/accesstransformer.cfg') != null
         }
     }
@@ -98,6 +123,7 @@ tasks.register('verifyAccessTransformers') {
         new java.util.jar.JarFile(dependencyAtArchive.get().asFile).withCloseable { jar ->
             assert jar.manifest.mainAttributes.getValue('FMLAT') == 'dependency_at.cfg'
             assert jar.getEntry('META-INF/dependency_at.cfg') != null
+            assert jar.getEntry('cleanroomtest/coremod/CleanroomDependencyCorePlugin.class') != null
         }
     }
 }
@@ -132,8 +158,15 @@ tasks.register('verifyRunLayout') {
             }
             def scriptText = scriptFile.getText('UTF-8')
             def count = { String value -> scriptText.split(java.util.regex.Pattern.quote(value), -1).length - 1 }
+            def coreModArgument = coreModPluginClass
 
             assert count('-Dcrl.dev.extrapath=') == 1: "${runName} script must define crl.dev.extrapath exactly once"
+            assert count("-Dfml.coreMods.load=${coreModArgument}") == 1:
+                "${runName} script must load the project coremod exactly once"
+            assert !runtimeJarNames.contains('cleanroom-dependency-at.jar'):
+                "${runName} system classpath must not parent-load the dependency coremod"
+            assert count('cleanroom-dependency-at.jar') == 1:
+                "${runName} dependency coremod must appear once in crl.dev.extrapath"
             assert !scriptText.contains('-Dfml.modFolders='): "${runName} script must not use fml.modFolders"
             mainOutput.files.each { output ->
                 def outputPath = output.absolutePath

@@ -71,7 +71,7 @@ class McpPlatformResolverTest {
         assertThat(profile.userdevProfile())
                 .isEqualTo(ResolvedMcpPlatform.UserdevProfile.userdevAndInstaller(2, true));
         assertThat(profile.runProfile()).isEqualTo(new ResolvedMcpPlatform.StandardRunProfile());
-        assertThat(profile.compatibility()).isEqualTo(new ResolvedMcpPlatform.CompatibilityProfile(false, false, false));
+        assertThat(profile.compatibility()).isEqualTo(new ResolvedMcpPlatform.CompatibilityProfile(false, true, false));
         assertThat(profile.requiredRepositories()).containsExactly(
                 ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
                 ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES,

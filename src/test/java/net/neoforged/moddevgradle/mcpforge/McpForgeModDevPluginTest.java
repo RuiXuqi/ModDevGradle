@@ -5,8 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import net.neoforged.moddevgradle.AbstractProjectBuilderTest;
+import net.neoforged.moddevgradle.dsl.RunModel;
 import net.neoforged.moddevgradle.internal.ExtractNatives;
 import net.neoforged.moddevgradle.internal.McpToolchainHooks;
 import net.neoforged.moddevgradle.internal.RunGameTask;
@@ -17,6 +25,7 @@ import net.neoforged.nfrtgradle.CreateMinecraftArtifacts;
 import net.neoforged.nfrtgradle.NeoFormRuntimeExtension;
 import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
+import org.gradle.api.attributes.Usage;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.gradle.testfixtures.ProjectBuilder;
@@ -66,6 +75,24 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
+    void dependencyCoremodScanIncludesOnlyRuntimeModDependencyBuckets() {
+        enableForge1122();
+
+        assertThat(project.getConfigurations().getByName("mcpCoremodScan").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .containsExactlyInAnyOrder("modImplementation", "modRuntimeOnly", "modApi");
+        assertThat(project.getConfigurations().getByName("mcpRuntimeModClasspath").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .containsExactlyInAnyOrder("modImplementation", "modRuntimeOnly", "modApi");
+        assertThat(project.getConfigurations()
+                        .getByName("mcpRuntimeModClasspath")
+                        .getAttributes()
+                        .getAttribute(Usage.USAGE_ATTRIBUTE)
+                        .getName())
+                .isEqualTo(Usage.JAVA_RUNTIME);
+    }
+
+    @Test
     void forge1122ClientUsesLegacyRuntimeContract() throws IOException {
         var run = extension.getRuns().create("client");
         run.client();
@@ -81,6 +108,21 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                 .containsEntry("fml.ignorePatchDiscrepancies", "true");
         assertThat(run.getEnvironment().get())
                 .containsEntry("MCP_TO_SRG", project.file("build/moddev/artifacts/intermediateToNamed.srg").getAbsolutePath());
+    }
+
+    @Test
+    void forge1122CoremodsAreConfiguredOnTheSharedRunModel() throws IOException {
+        project.getExtensions().getExtraProperties().set("coreModPluginPath", "project.CorePlugin");
+        project.getDependencies().add("modApi", project.files(createCoremodJar("dependency.CorePlugin")));
+        var run = extension.getRuns().create("client");
+        run.client();
+        run.systemProperty("fml.coreMods.load", "configured.CorePlugin");
+        enableForge1122();
+
+        assertThat(preparedSystemProperties(run))
+                .containsEntry(
+                        "fml.coreMods.load",
+                        "dependency.CorePlugin,project.CorePlugin,configured.CorePlugin");
     }
 
     @Test
@@ -186,6 +228,52 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
+    void cleanroomProjectCoremodIsConfiguredOnTheSharedRunModel() {
+        project.getExtensions().getExtraProperties()
+                .set("coreModPluginPath", "cleanroomtest.CleanroomCorePlugin");
+        ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
+                .getVersion().set("2.0.29-legacy");
+        ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
+                .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
+
+        extension.enable(settings -> {
+            settings.setCleanroomVersion(CLEANROOM_VERSION);
+            settings.setMcpMappings(MCP_MAPPINGS);
+        });
+        var run = extension.getRuns().create("server");
+        run.server();
+
+        assertThat(preparedSystemProperties(run))
+                .containsEntry("fml.coreMods.load", "cleanroomtest.CleanroomCorePlugin");
+    }
+
+    @Test
+    void cleanroomRuntimeModDependenciesUseTheNativeDiscoveryPath() throws IOException {
+        var dependency = createCoremodJar("dependency.CorePlugin");
+        var compileOnlyDependency = createCoremodJar("compile-only-coremod.jar", "compileonly.CorePlugin");
+        project.getDependencies().add("modRuntimeOnly", project.files(dependency));
+        project.getDependencies().add("modCompileOnly", project.files(compileOnlyDependency));
+        ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
+                .getVersion().set("2.0.29-legacy");
+        ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
+                .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
+
+        extension.enable(settings -> {
+            settings.setCleanroomVersion(CLEANROOM_VERSION);
+            settings.setMcpMappings(MCP_MAPPINGS);
+        });
+        var run = extension.getRuns().create("server");
+        run.server();
+
+        var discoveryPaths = project.files();
+        McpToolchainHooks.get(project).configureAdditionalRunDiscoveryPaths(discoveryPaths);
+
+        assertThat(discoveryPaths.getFrom())
+                .containsExactly(project.getConfigurations().getByName("mcpRuntimeModClasspath"));
+        assertThat(preparedSystemProperties(run)).doesNotContainKey("fml.coreMods.load");
+    }
+
+    @Test
     void cleanroom1122RejectsAProjectToolchainBelowJava25() {
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
                 .getVersion().set("2.0.29-legacy");
@@ -215,5 +303,28 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
             settings.setForgeVersion(FORGE_VERSION);
             settings.setMcpMappings(MCP_MAPPINGS);
         });
+    }
+
+    private Path createCoremodJar(String coremodClass) throws IOException {
+        return createCoremodJar("dependency-coremod.jar", coremodClass);
+    }
+
+    private Path createCoremodJar(String fileName, String coremodClass) throws IOException {
+        var manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("FMLCorePlugin", coremodClass);
+        var jar = project.getProjectDir().toPath().resolve(fileName);
+        try (var output = new JarOutputStream(Files.newOutputStream(jar), manifest)) {
+            output.putNextEntry(new JarEntry("marker.txt"));
+            output.write("dependency coremod".getBytes(StandardCharsets.UTF_8));
+            output.closeEntry();
+        }
+        return jar;
+    }
+
+    private Map<String, String> preparedSystemProperties(RunModel run) {
+        return McpToolchainHooks.get(project)
+                .prepareRunSystemProperties(run.getSystemProperties())
+                .get();
     }
 }

@@ -557,7 +557,7 @@ Validate features independently rather than assuming Forge compatibility:
 
 1. project AT and dependency `FMLAT`;
 2. Java coremod discovery;
-3. JS coremod resource remapping;
+3. JS coremod resource-remapping applicability investigation;
 4. Mixin AP/refmap and runtime config;
 5. multi-source-set and multi-project mod outputs;
 6. SRG reobf artifact running under an installed Cleanroom instance.
@@ -586,6 +586,79 @@ old ASM runtime. The separate `asm-debug-all:5.2` dependency belongs only to the
 legacy Mixin annotation-processor configuration; reassess it with the Mixin
 fixture rather than changing it independently.
 
+The Java coremod slice is complete. Cleanroom now enables the existing coremod
+compatibility capability without enabling either ForgeGradle 2 cache mirroring or
+the Forge splash workaround. Project `coreModPluginPath`/`coreModClass` values
+are merged lazily with user-configured `fml.coreMods.load` in the shared run
+model, so Gradle runs, generated launch scripts, and IDE-delegated runs consume
+the same value. Standard Forge also scans dependency `FMLCorePlugin` manifests
+through a dedicated raw-SRG configuration. Both that scan and Cleanroom's named
+runtime-mod view contain only the runtime-reachable `modImplementation`,
+`modRuntimeOnly`, and `modApi` buckets; compile-only dependencies are excluded.
+
+For Cleanroom development runs, project mod outputs and every runtime-reachable
+mod artifact that is present on the actual run classpath are removed from the
+parent JVM classpath and appended to `crl.dev.extrapath`. Ordinary runtime
+libraries are not moved. Dependency coremods are then found by Cleanroom's
+native manifest discovery instead of being copied into `fml.coreMods.load`.
+This matches Unimined's `CleanroomMinecraftTransformer`, which filters project
+output directories and entries in `provider.mods.getClasspath()` out of the
+launch classpath and puts them in `crl.dev.extrapath`. Cleanroom's
+`LibraryManager` treats those entries as extra mod files, while
+`CoreModManager` adds them to `Launch.classLoader` before processing
+command-line coremods. Leaving the same mod jar visible to both the parent
+loader and Cleanroom's discovery path can give the plugin the wrong class
+identity; that duplicate placement caused an observed `IFMLLoadingPlugin`
+`ClassCastException` under the supported Foundation launch topology. MDG
+therefore treats single-path mod ownership as a Cleanroom development-run
+invariant. It is not a general Forge rule or a claim that every coremod under
+every launcher must be absent from the JVM classpath; the standard Forge layout
+keeps its existing classpath.
+
+The Cleanroom fixture verifies project and dependency coremods in both generated
+client/server scripts: `fml.coreMods.load` contains the project plugin, while an
+independent `dependencyCoremod` source set builds a real manifest-declared
+coremod jar and contributes it through `modRuntimeOnly`. The layout check
+requires that jar to be absent from the system classpath and present exactly
+once in `crl.dev.extrapath`. A controlled Java 25 server smoke loaded both
+plugins from those distinct locations, constructed the project transformer,
+applied the dependency AT, and emitted
+`CLEANROOM_DEPENDENCY_COREMOD_SMOKE_OK`, `CLEANROOM_JAVA_COREMOD_TRANSFORMER_OK`,
+`CLEANROOM_JAVA_COREMOD_SMOKE_OK`, and `CLEANROOM_AT_SMOKE_OK` in the same run,
+then reached `Done`. It accepted `stop`,
+exited with code 0, and left no launcher, game JVM, or port 25565 listener. The
+settled follow-up `check` reused Gradle's configuration cache. A forced VS Code
+model generation produced both Cleanroom client and server configurations with
+Java 25; each classpath override excluded the project output and dependency
+coremod jar while its `crl.dev.extrapath` contained those mod paths exactly once.
+Forge retains the same shared coremod capability: a focused run-model regression
+passed, and its
+compile/AT/reobf/FG2-cache fixture remained green with configuration-cache reuse
+under the temporarily selected NFRT 2.0.29-legacy; the committed fixture remains
+on 2.0.27-legacy.
+
+Modern Forge JavaScript coremods are not supported by Cleanroom 0.5.17-alpha.
+Its `CoreModManager` consumes only manifest `FMLCorePlugin` declarations and the
+distribution contains neither the `META-INF/coremods.json` loading path nor an
+`ASMAPI` implementation. Cleanroom's Nashorn manager has no caller. Phase 5
+therefore records JavaScript coremods as unsupported/not applicable for this
+Cleanroom line rather than adding a non-functional resource-remapping path.
+The source audit was performed at Cleanroom revision
+`18fe2556f69aaaa448e6b7b2d4e8d365dde7f8b6` and can be repeated against the
+sibling Cleanroom checkout with:
+
+```text
+rg -n "FMLCorePlugin|crl\.dev\.extrapath|fml\.coreMods\.load|coremods\.json|ASMAPI" ../Cleanroom/src/main/java/net/minecraftforge/fml/relauncher/CoreModManager.java ../Cleanroom/src/main/java
+rg -n "CleanroomScriptEngineManager|NashornScriptEngine" ../Cleanroom/src/main/java
+```
+
+The result shows `crl.dev.extrapath` being added to `Launch.classLoader` before
+`fml.coreMods.load`, plus the Java `FMLCorePlugin` discovery path; it produces no
+`coremods.json` or `ASMAPI` implementation. The second search finds only the
+script-engine manager's own declaration and implementation, with no caller.
+These commands are reproducible audit aids, not substitutes for the fixture and
+runtime acceptance tests.
+
 Enable FG2 cache mirroring and old Forge coremod workarounds only where a real mod
 or Cleanroom behavior requires them. They are compatibility options in the Forge
 adapter, not defaults for every MCP platform.
@@ -601,7 +674,7 @@ adapter, not defaults for every MCP platform.
 | Reobf | output is SRG and loads in production Cleanroom |
 | Client | Java 25 client reaches a deterministic post-bootstrap log marker |
 | Server | headless server reaches a deterministic ready/bootstrap marker, then exits |
-| Classpath | mod output dirs are absent from system classpath and present once in `crl.dev.extrapath` |
+| Classpath | mod output dirs and runtime mod artifacts are absent from the system classpath and present once in `crl.dev.extrapath` |
 | LWJGL | exactly one classifier per native module for each tested OS/arch |
 | Conflicts | no LWJGL 2, `netty-all`, old OSHI, or Mojang ICU remains in Cleanroom runtime graph |
 | AT | project and dependency ATs affect compiled/runtime classes |

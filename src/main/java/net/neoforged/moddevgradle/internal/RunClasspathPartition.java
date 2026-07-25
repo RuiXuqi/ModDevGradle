@@ -21,7 +21,8 @@ record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPat
     static RunClasspathPartition create(
             RunClasspathLayout layout,
             Iterable<Path> runtimeClasspath,
-            Map<String, ? extends Iterable<Path>> modFolders) {
+            Map<String, ? extends Iterable<Path>> modFolders,
+            Iterable<Path> additionalDiscoveryPaths) {
         var normalizedModFolders = new TreeMap<String, List<Path>>();
         var discoveryPaths = new LinkedHashSet<Path>();
         modFolders.forEach((modName, paths) -> {
@@ -31,15 +32,21 @@ record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPat
             normalizedModFolders.put(modName, List.copyOf(normalizedPaths));
             discoveryPaths.addAll(normalizedPaths);
         });
+        var normalizedAdditionalDiscoveryPaths = new LinkedHashSet<Path>();
+        additionalDiscoveryPaths.forEach(path -> normalizedAdditionalDiscoveryPaths.add(normalize(path)));
 
-        var sortedDiscoveryPaths = discoveryPaths.stream().sorted(PATH_ORDER).toList();
         var launchClasspath = new ArrayList<Path>();
         runtimeClasspath.forEach(path -> {
             var normalizedPath = normalize(path);
-            if (!layout.excludesModOutputs() || !discoveryPaths.contains(normalizedPath)) {
+            if (layout.excludesModOutputs()
+                    && (discoveryPaths.contains(normalizedPath)
+                            || normalizedAdditionalDiscoveryPaths.contains(normalizedPath))) {
+                discoveryPaths.add(normalizedPath);
+            } else {
                 launchClasspath.add(normalizedPath);
             }
         });
+        var sortedDiscoveryPaths = discoveryPaths.stream().sorted(PATH_ORDER).toList();
 
         var discoveryValue = switch (layout) {
             case STANDARD -> normalizedModFolders.entrySet().stream()

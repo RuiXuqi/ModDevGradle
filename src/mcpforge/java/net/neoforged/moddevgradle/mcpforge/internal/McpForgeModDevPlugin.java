@@ -6,9 +6,12 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import java.util.regex.Pattern;
@@ -47,10 +50,13 @@ import org.gradle.api.artifacts.ProjectDependency;
 import org.gradle.api.artifacts.dsl.DependencyFactory;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition;
+import org.gradle.api.attributes.Usage;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.JavaLibraryPlugin;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.jvm.tasks.Jar;
@@ -82,6 +88,10 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME,
             JavaPlugin.API_CONFIGURATION_NAME,
             JavaPlugin.COMPILE_ONLY_API_CONFIGURATION_NAME);
+    private static final List<String> RUNTIME_MOD_DEPENDENCY_PARENT_CONFIGURATIONS = List.of(
+            JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+            JavaPlugin.RUNTIME_ONLY_CONFIGURATION_NAME,
+            JavaPlugin.API_CONFIGURATION_NAME);
 
     private final MinecraftMappings namedMappings;
     private final MinecraftMappings srgMappings;
@@ -154,6 +164,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 dataFileCollections.interfaceInjectionData().extension());
         // Collect Access Transformers declared by dependency jars via their FMLAT manifest (FG2/RFG parity).
         configureDependencyAccessTransformers(project);
+        configureDependencyCoremodScanning(project);
+        configureRuntimeModClasspath(project);
     }
 
     public void enable(Project project, McpForgeModdingSettings settings, McpForgeExtension extension) {
@@ -174,7 +186,11 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         validateNeoFormRuntimeSupport(project, profile.neoFormRuntimeRequirement());
         validateProjectJavaToolchain(project, profile.javaProfile());
         configureRequiredRepositories(project, profile.requiredRepositories());
-        project.getExtensions().add(McpToolchainHooks.EXTENSION_NAME, new McpHooks(profile));
+        var automaticCoremods = createAutomaticCoremods(project, profile);
+        var runtimeModClasspath = project.getConfigurations().getByName("mcpRuntimeModClasspath");
+        project.getExtensions().add(
+                McpToolchainHooks.EXTENSION_NAME,
+                new McpHooks(profile, automaticCoremods, runtimeModClasspath));
         configureRunTasks(project, profile);
         var platformSetup = createPlatformSetup(depFactory, profile);
         var dependencies = platformSetup.dependencies();
@@ -685,47 +701,93 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         project.getTasks().withType(CreateMinecraftArtifacts.class).configureEach(t -> t.dependsOn(extractDepAts));
     }
 
+    /** Creates the raw runtime-mod view used to discover dependency {@code FMLCorePlugin} manifests. */
+    private void configureDependencyCoremodScanning(Project project) {
+        var coremodScan = project.getConfigurations().create("mcpCoremodScan", c -> {
+            c.setDescription("Runtime mod dependencies scanned for FMLCorePlugin manifests (raw SRG variant, no remapping)");
+            c.setCanBeConsumed(false);
+            c.setCanBeResolved(true);
+            c.getAttributes().attribute(
+                    MinecraftMappings.ATTRIBUTE,
+                    project.getObjects().named(MinecraftMappings.class, MinecraftMappings.SRG));
+        });
+        for (var parentName : RUNTIME_MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
+            coremodScan.extendsFrom(project.getConfigurations().getByName("mod" + StringUtils.capitalize(parentName)));
+        }
+    }
+
+    /** Creates the named runtime-mod view used by Cleanroom's native development discovery path. */
+    private void configureRuntimeModClasspath(Project project) {
+        var runtimeClasspath = project.getConfigurations().getByName(JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME);
+        var runtimeMods = project.getConfigurations().create("mcpRuntimeModClasspath", c -> {
+            c.setDescription("Runtime mod dependencies loaded through platform-native development discovery");
+            c.setCanBeConsumed(false);
+            c.setCanBeResolved(true);
+            c.shouldResolveConsistentlyWith(runtimeClasspath);
+            c.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, namedMappings);
+            c.getAttributes().attribute(
+                    Usage.USAGE_ATTRIBUTE,
+                    project.getObjects().named(Usage.class, Usage.JAVA_RUNTIME));
+        });
+        for (var parentName : RUNTIME_MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
+            runtimeMods.extendsFrom(project.getConfigurations().getByName("mod" + StringUtils.capitalize(parentName)));
+        }
+    }
+
+    private Provider<String> createAutomaticCoremods(Project project, ResolvedMcpPlatform profile) {
+        var projectCoremod = project.getObjects().property(String.class).convention("");
+        if (!profile.compatibility().coremodDiscoveryEnabled()) {
+            return projectCoremod;
+        }
+
+        var initialProjectCoremod = resolveCoreModClassProperty(project);
+        if (initialProjectCoremod != null) {
+            projectCoremod.set(initialProjectCoremod);
+        }
+        project.afterEvaluate(ignored -> {
+            var configuredProjectCoremod = resolveCoreModClassProperty(project);
+            projectCoremod.set(configuredProjectCoremod == null ? "" : configuredProjectCoremod);
+        });
+
+        // Cleanroom discovers manifest-declared dependency coremods from crl.dev.extrapath itself.
+        if (profile.runtimeLayout() == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+            return projectCoremod;
+        }
+
+        return project.getConfigurations()
+                .named("mcpCoremodScan")
+                .flatMap(Configuration::getElements)
+                .zip(projectCoremod, (elements, configuredProjectCoremod) -> {
+                    var files = new LinkedHashSet<File>();
+                    elements.forEach(element -> files.add(element.getAsFile()));
+                    var coremods = scanManifests(files);
+                    addCoremodClasses(coremods, configuredProjectCoremod);
+                    return String.join(",", coremods);
+                });
+    }
+
     private void configureRunTasks(Project project, ResolvedMcpPlatform profile) {
+        var compatibility = profile.compatibility();
         project.getTasks().withType(RunGameTask.class).configureEach(task -> {
-            var compatibility = profile.compatibility();
-            if (!compatibility.forgeGradle2CacheEnabled() && !compatibility.coremodDiscoveryEnabled()) {
+            if (!compatibility.forgeGradle2CacheEnabled()) {
                 return;
             }
 
-            // Coremod discovery + FG2 cache properties: scan classpathProvider at doFirst time.
+            // FG2 cache properties depend on files produced by createMinecraftArtifacts, so set them at execution.
             task.doFirst(t -> {
-                if (compatibility.forgeGradle2CacheEnabled()) {
-                    var cacheTask = (PopulateForgeGradleMcpCache) project.getTasks().getByName("populateForgeGradleMcpCache");
-                    var cacheBase = cacheTask.getCacheBaseDirectory().get();
-                    var srgsDir = Path.of(cacheBase, cacheTask.getMinecraftVersion().get(), "srgs");
-                    if (Files.isDirectory(srgsDir)) {
-                        // Mirror FG-2's GradleStartCommon: expose every SRG map it would have generated plus the
-                        // CSV dir, so 1.12.2 mods (e.g. CodeChickenLib) that read these at runtime resolve correctly.
-                        task.systemProperty("net.minecraftforge.gradle.GradleStart.srgDir", srgsDir.toString());
-                        task.systemProperty("net.minecraftforge.gradle.GradleStart.csvDir", cacheBase);
-                        putSrgProperty(task, srgsDir, "notch-srg", "net.minecraftforge.gradle.GradleStart.srg.notch-srg");
-                        putSrgProperty(task, srgsDir, "notch-mcp", "net.minecraftforge.gradle.GradleStart.srg.notch-mcp");
-                        putSrgProperty(task, srgsDir, "srg-mcp", "net.minecraftforge.gradle.GradleStart.srg.srg-mcp");
-                        putSrgProperty(task, srgsDir, "mcp-srg", "net.minecraftforge.gradle.GradleStart.srg.mcp-srg");
-                        putSrgProperty(task, srgsDir, "mcp-notch", "net.minecraftforge.gradle.GradleStart.srg.mcp-notch");
-                    }
-                }
-
-                if (!compatibility.coremodDiscoveryEnabled()) {
-                    return;
-                }
-                var cp = task.getClasspathProvider().getFiles();
-                var coremodClasses = discoverCoremods(project, cp);
-                var existing = task.getSystemProperties().get("fml.coreMods.load");
-                if (existing instanceof String s && !s.isBlank()) {
-                    for (var c : s.split(",")) {
-                        if (!c.isBlank()) coremodClasses.add(c.trim());
-                    }
-                }
-                if (!coremodClasses.isEmpty()) {
-                    var joined = String.join(",", coremodClasses);
-                    project.getLogger().lifecycle("MCP coremod discovery: fml.coreMods.load={}", joined);
-                    task.systemProperty("fml.coreMods.load", joined);
+                var cacheTask = (PopulateForgeGradleMcpCache) project.getTasks().getByName("populateForgeGradleMcpCache");
+                var cacheBase = cacheTask.getCacheBaseDirectory().get();
+                var srgsDir = Path.of(cacheBase, cacheTask.getMinecraftVersion().get(), "srgs");
+                if (Files.isDirectory(srgsDir)) {
+                    // Mirror FG-2's GradleStartCommon: expose every SRG map it would have generated plus the
+                    // CSV dir, so 1.12.2 mods (e.g. CodeChickenLib) that read these at runtime resolve correctly.
+                    task.systemProperty("net.minecraftforge.gradle.GradleStart.srgDir", srgsDir.toString());
+                    task.systemProperty("net.minecraftforge.gradle.GradleStart.csvDir", cacheBase);
+                    putSrgProperty(task, srgsDir, "notch-srg", "net.minecraftforge.gradle.GradleStart.srg.notch-srg");
+                    putSrgProperty(task, srgsDir, "notch-mcp", "net.minecraftforge.gradle.GradleStart.srg.notch-mcp");
+                    putSrgProperty(task, srgsDir, "srg-mcp", "net.minecraftforge.gradle.GradleStart.srg.srg-mcp");
+                    putSrgProperty(task, srgsDir, "mcp-srg", "net.minecraftforge.gradle.GradleStart.srg.mcp-srg");
+                    putSrgProperty(task, srgsDir, "mcp-notch", "net.minecraftforge.gradle.GradleStart.srg.mcp-notch");
                 }
             });
         });
@@ -736,16 +798,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         if (Files.exists(file)) {
             task.systemProperty(key, file.toString());
         }
-    }
-
-    private static Set<String> discoverCoremods(Project project, Set<File> files) {
-        var coremodClasses = new LinkedHashSet<String>();
-        coremodClasses.addAll(scanManifests(files));
-        var fromProperty = resolveCoreModClassProperty(project);
-        if (fromProperty != null) {
-            coremodClasses.add(fromProperty);
-        }
-        return coremodClasses;
     }
 
     private static @Nullable String resolveCoreModClassProperty(Project project) {
@@ -778,7 +830,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     }
 
     private static Set<String> scanManifests(Set<File> files) {
-        var coremodClasses = new LinkedHashSet<String>();
+        var coremodClasses = new TreeSet<String>();
         var seen = new HashSet<Path>();
         for (var file : files) {
             if (!seen.add(file.toPath())) {
@@ -794,6 +846,17 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             }
         }
         return coremodClasses;
+    }
+
+    private static void addCoremodClasses(Set<String> target, String classes) {
+        if (classes == null || classes.isBlank()) {
+            return;
+        }
+        for (var coremodClass : classes.split(",")) {
+            if (!coremodClass.isBlank()) {
+                target.add(coremodClass.trim());
+            }
+        }
     }
 
     private static Manifest readManifest(File file) {
@@ -816,12 +879,23 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     }
 
     static class McpHooks implements McpToolchainHooks {
+        private static final String COREMOD_PROPERTY = "fml.coreMods.load";
+
         private final ResolvedMcpPlatform.NativeProfile nativeProfile;
         private final ResolvedMcpPlatform.CompatibilityProfile compatibility;
+        private final RunClasspathLayout runtimeLayout;
+        private final Provider<String> automaticCoremods;
+        private final Configuration runtimeModClasspath;
 
-        McpHooks(ResolvedMcpPlatform profile) {
+        McpHooks(
+                ResolvedMcpPlatform profile,
+                Provider<String> automaticCoremods,
+                Configuration runtimeModClasspath) {
             nativeProfile = profile.nativeProfile();
             compatibility = profile.compatibility();
+            runtimeLayout = profile.runtimeLayout();
+            this.automaticCoremods = automaticCoremods;
+            this.runtimeModClasspath = runtimeModClasspath;
         }
 
         @Override
@@ -853,6 +927,33 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         @Override
         public boolean needsLegacyForgeSplashDisabled(String minecraftVersion) {
             return compatibility.legacyForgeSplashWorkaroundEnabled();
+        }
+
+        @Override
+        public Provider<Map<String, String>> prepareRunSystemProperties(
+                Provider<Map<String, String>> systemProperties) {
+            if (!compatibility.coremodDiscoveryEnabled()) {
+                return systemProperties;
+            }
+            return automaticCoremods.zip(systemProperties, (discovered, configured) -> {
+                var result = new LinkedHashMap<>(configured);
+                var coremods = new LinkedHashSet<String>();
+                addCoremodClasses(coremods, discovered);
+                addCoremodClasses(coremods, configured.get(COREMOD_PROPERTY));
+                if (coremods.isEmpty()) {
+                    result.remove(COREMOD_PROPERTY);
+                } else {
+                    result.put(COREMOD_PROPERTY, String.join(",", coremods));
+                }
+                return result;
+            });
+        }
+
+        @Override
+        public void configureAdditionalRunDiscoveryPaths(ConfigurableFileCollection discoveryPaths) {
+            if (runtimeLayout == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+                discoveryPaths.from(runtimeModClasspath);
+            }
         }
     }
 }

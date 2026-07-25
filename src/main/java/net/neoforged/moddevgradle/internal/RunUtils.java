@@ -34,6 +34,8 @@ import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Nested;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.process.CommandLineArgumentProvider;
 import org.jetbrains.annotations.Nullable;
@@ -221,6 +223,17 @@ final class RunUtils {
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(getModFoldersForGradle(project, modsProvider, testedMod));
         modFoldersProvider.getLayout().set(layout);
+        McpToolchainHooks.get(project).configureAdditionalRunDiscoveryPaths(modFoldersProvider.getAdditionalDiscoveryPaths());
+        return modFoldersProvider;
+    }
+
+    public static ModFoldersProvider getGradleModFoldersProvider(Project project,
+            Provider<Set<ModModel>> modsProvider,
+            Provider<ModModel> testedMod,
+            RunClasspathLayout layout,
+            Provider<SourceSet> sourceSet) {
+        var modFoldersProvider = getGradleModFoldersProvider(project, modsProvider, testedMod, layout);
+        modFoldersProvider.getRuntimeClasspath().from(project.files(sourceSet.map(SourceSet::getRuntimeClasspath)));
         return modFoldersProvider;
     }
 
@@ -345,6 +358,14 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     @Input
     abstract Property<RunClasspathLayout> getLayout();
 
+    @InputFiles
+    @PathSensitive(PathSensitivity.ABSOLUTE)
+    abstract ConfigurableFileCollection getAdditionalDiscoveryPaths();
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.ABSOLUTE)
+    abstract ConfigurableFileCollection getRuntimeClasspath();
+
     @Internal
     abstract Property<String> getClassesArgument();
 
@@ -369,12 +390,16 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     }
 
     RunClasspathPartition partition(Iterable<Path> runtimeClasspath) {
-        return RunClasspathPartition.create(getLayout().get(), runtimeClasspath, getModFolderPaths().get());
+        var additionalDiscoveryPaths = getAdditionalDiscoveryPaths().getFiles().stream()
+                .map(File::toPath)
+                .toList();
+        return RunClasspathPartition.create(
+                getLayout().get(), runtimeClasspath, getModFolderPaths().get(), additionalDiscoveryPaths);
     }
 
     @Internal
     public String getArgument() {
-        return partition(List.of()).discoveryArgument();
+        return partition(getRuntimeClasspath().getFiles().stream().map(File::toPath).toList()).discoveryArgument();
     }
 
     @Override
@@ -388,6 +413,6 @@ abstract class ModFolder {
     public ModFolder() {}
 
     @InputFiles
-    @Classpath
+    @PathSensitive(PathSensitivity.ABSOLUTE)
     abstract ConfigurableFileCollection getFolders();
 }

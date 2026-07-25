@@ -42,7 +42,7 @@ final class Cleanroom1122PlatformAdapter implements McpPlatformAdapter {
                 ResolvedMcpPlatform.NativeProfile.CLEANROOM_LWJGL3_RUNTIME_CLASSPATH,
                 ResolvedMcpPlatform.UserdevProfile.userdevAndInstaller(2, true),
                 new ResolvedMcpPlatform.StandardRunProfile(),
-                new ResolvedMcpPlatform.CompatibilityProfile(false, false, false),
+                new ResolvedMcpPlatform.CompatibilityProfile(false, true, false),
                 repositories,
                 mcpMappings);
     }

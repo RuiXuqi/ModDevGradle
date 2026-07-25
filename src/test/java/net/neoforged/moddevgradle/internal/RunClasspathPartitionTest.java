@@ -19,7 +19,8 @@ class RunClasspathPartitionTest {
         var partition = RunClasspathPartition.create(
                 RunClasspathLayout.STANDARD,
                 List.of(classes, dependency, resources),
-                Map.of("example", List.of(classes, resources)));
+                Map.of("example", List.of(classes, resources)),
+                List.of());
 
         assertThat(partition.launchClasspath()).containsExactly(classes, dependency, resources);
         assertThat(partition.discoveryPath()).containsExactly(classes, resources);
@@ -38,11 +39,31 @@ class RunClasspathPartitionTest {
         var partition = RunClasspathPartition.create(
                 RunClasspathLayout.CLEANROOM_EXTRA_PATH,
                 List.of(classes, directoryDependency, dependency, resources),
-                Map.of("example", List.of(classes, resources)));
+                Map.of("example", List.of(classes, resources)),
+                List.of());
 
         assertThat(partition.launchClasspath()).containsExactly(directoryDependency, dependency);
         assertThat(partition.discoveryPath()).containsExactly(classes, resources);
         assertThat(partition.discoveryArgument())
                 .isEqualTo("-Dcrl.dev.extrapath=" + classes + File.pathSeparator + resources);
     }
+
+    @Test
+    void cleanroomMovesRuntimeModJarsOffTheLaunchClasspath(@TempDir Path tempDir) {
+        var classes = tempDir.resolve("classes");
+        var coremod = tempDir.resolve("dependency-coremod.jar");
+        var library = tempDir.resolve("library.jar");
+
+        var partition = RunClasspathPartition.create(
+                RunClasspathLayout.CLEANROOM_EXTRA_PATH,
+                List.of(classes, coremod, library),
+                Map.of("example", List.of(classes)),
+                List.of(coremod));
+
+        assertThat(partition.launchClasspath()).containsExactly(library);
+        assertThat(partition.discoveryPath()).containsExactly(classes, coremod);
+        assertThat(partition.discoveryArgument())
+                .isEqualTo("-Dcrl.dev.extrapath=" + classes + File.pathSeparator + coremod);
+    }
+
 }

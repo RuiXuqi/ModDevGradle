@@ -90,11 +90,15 @@ final class VsCodeIntegration extends EclipseIntegration {
         }
 
         var modFoldersProvider = layout.excludesModOutputs()
-                ? RunUtils.getGradleModFoldersProvider(project, run.getLoadedMods(), null, layout)
+                ? RunUtils.getGradleModFoldersProvider(
+                        project, run.getLoadedMods(), null, layout, run.getSourceSet())
                 : getModFoldersProvider(project, run.getLoadedMods(), null, layout);
         if (layout.excludesModOutputs()) {
             eclipseModel.autoBuildTasks(project.getTasks().named(run.getSourceSet().get().getClassesTaskName()));
         }
+        var launchClasspath = layout.excludesModOutputs()
+                ? RunUtils.getLaunchClasspath(project, run.getSourceSet(), modFoldersProvider)
+                : null;
         var configuration = launchWriter.createGroup("Mod Development - " + eclipseProjectName, WritingMode.REMOVE_EXISTING)
                 .createLaunchConfiguration()
                 .withName(configurationName)
@@ -108,10 +112,7 @@ final class VsCodeIntegration extends EclipseIntegration {
                 .withConsoleType(ConsoleType.INTERNAL_CONSOLE)
                 .withCurrentWorkingDirectory(PathLike.ofNio(run.getGameDirectory().get().getAsFile().toPath()));
         if (layout.excludesModOutputs()) {
-            configuration.withClassPathsOverride(RunUtils.getLaunchClasspath(
-                    project,
-                    run.getSourceSet(),
-                    modFoldersProvider)
+            configuration.withClassPathsOverride(launchClasspath
                     .getFiles().stream()
                     .map(file -> LocatorPathLike.ofNio(file.toPath()))
                     .toList());
