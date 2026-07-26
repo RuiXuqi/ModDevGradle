@@ -34,10 +34,6 @@ public class LegacyRepositoriesPlugin implements Plugin<PluginAware> {
         repositories.maven(repo -> {
             repo.setName("MinecraftForge");
             repo.setUrl(URI.create("https://maven.minecraftforge.net/"));
-            repo.metadataSources(sources -> {
-                sources.mavenPom();
-                sources.artifact();
-            });
         });
     }
 }

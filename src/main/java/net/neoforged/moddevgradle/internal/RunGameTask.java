@@ -14,6 +14,7 @@ import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.JavaExec;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
@@ -30,10 +31,20 @@ public abstract class RunGameTask extends JavaExec {
     @Input
     public abstract MapProperty<String, String> getEnvironmentProperty();
 
+    /**
+     * Only set when the runtime JVM cannot expand {@code @argfiles} itself (before Java 9).
+     * When present, the task reads the file and applies its contents as JVM arguments at execution time.
+     */
     @InputFile
+    @Optional
     public abstract RegularFileProperty getVmArgsFile();
 
+    /**
+     * Only set when the runtime JVM cannot expand {@code @argfiles} itself (before Java 9).
+     * When present, the task reads the file and applies its contents as program arguments at execution time.
+     */
     @InputFile
+    @Optional
     public abstract RegularFileProperty getProgramArgsFile();
 
     @Internal
@@ -57,8 +68,12 @@ public abstract class RunGameTask extends JavaExec {
         classpath(getClasspathProvider());
         setWorkingDir(runDir);
         try {
-            setJvmArgs(RunUtils.readArgFile(getVmArgsFile().get().getAsFile()));
-            setArgs(RunUtils.readArgFile(getProgramArgsFile().get().getAsFile()));
+            if (getVmArgsFile().isPresent()) {
+                setJvmArgs(RunUtils.readArgFile(getVmArgsFile().get().getAsFile()));
+            }
+            if (getProgramArgsFile().isPresent()) {
+                setArgs(RunUtils.readArgFile(getProgramArgsFile().get().getAsFile()));
+            }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read prepared run argument files", e);
         }

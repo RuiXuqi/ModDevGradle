@@ -74,8 +74,9 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
     @Override
     public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
             Iterable<RunModel> runs,
-            RunClasspathProfile classpath,
+            RunExecutionProfile executionProfile,
             Provider<JavaLauncher> runtimeLauncher) {
+        var classpath = executionProfile.classpath();
         // Set up runs if running under buildship and in VS Code
         project.afterEvaluate(ignored -> {
             for (var run : runs) {

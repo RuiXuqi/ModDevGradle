@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -148,7 +149,11 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(project.getRepositories().findByName("MinecraftMachina Apple Silicon LWJGL2")).isNotNull();
         assertThat(McpToolchainHooks.get(project).usesNativeExtraction("1.12.2")).isTrue();
         assertThat(McpToolchainHooks.get(project).usesVanillaNativeLibraries("1.12.2")).isTrue();
-        assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isTrue();
+        assertThat(extractNatives.get().getExtractionOverrides().get())
+                .containsExactly(new ExtractNatives.ExtractionOverride(
+                        "lwjgl-platform-2.9.4-nightly-20150209-mmachina.2-natives-osx.jar",
+                        List.of("liblwjgl.dylib", "openal.dylib"),
+                        Map.of("liblwjgl.dylib", "liblwjgl.jnilib")));
         assertThat(project.getTasks().named("prepareClientRun").get().getDependsOn())
                 .contains(extractNatives);
         assertThat(extractNatives.get().getEnabledForRun().get()).isTrue();
@@ -161,7 +166,10 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
     @Test
     void forgeRepositorySupportsJarOnlyLegacyArtifacts() {
-        var forgeRepository = (MavenArtifactRepository) project.getRepositories().getByName("MinecraftForge");
+        enableForge1122();
+
+        var forgeRepository = (MavenArtifactRepository) project.getRepositories()
+                .getByName("MinecraftForge (artifact metadata)");
 
         assertThat(forgeRepository.getMetadataSources().isMavenPomEnabled()).isTrue();
         assertThat(forgeRepository.getMetadataSources().isArtifactEnabled()).isTrue();
@@ -235,7 +243,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(McpToolchainHooks.get(project).usesLegacyAppleLwjgl2("1.12.2")).isFalse();
         assertThat(McpToolchainHooks.get(project).usesNativeExtraction("1.12.2")).isTrue();
         assertThat(McpToolchainHooks.get(project).usesVanillaNativeLibraries("1.12.2")).isFalse();
-        assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isFalse();
+        assertThat(project.getTasks().named("extractClientNatives", ExtractNatives.class)
+                .get().getExtractionOverrides().get())
+                        .isEmpty();
         assertThat(project.getTasks().named("extractClientNatives", ExtractNatives.class)
                 .get().getEnabledForRun().get())
                         .isTrue();

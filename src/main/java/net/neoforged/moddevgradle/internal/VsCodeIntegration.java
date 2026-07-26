@@ -42,13 +42,22 @@ final class VsCodeIntegration extends EclipseIntegration {
     @Override
     public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
             Iterable<RunModel> runs,
-            RunClasspathProfile classpath,
+            RunExecutionProfile executionProfile,
             Provider<JavaLauncher> runtimeLauncher) {
+        var classpath = executionProfile.classpath();
+        // Only platforms that pin a fixed Java runtime version need to override the java executable used
+        // by the VSCode Java debugger, since it defaults to the project toolchain anyway. For the default
+        // project-toolchain profile we must neither resolve the launcher eagerly nor rewrite launch.json
+        // (and thereby destroy user comments and formatting) after the batched writer is done with it.
+        var injectJavaExec = !executionProfile.usesProjectToolchain();
+
         // Set up runs if running under buildship and in VS Code
         project.afterEvaluate(ignored -> {
             var launchWriter = new BatchedLaunchWriter(WritingMode.MODIFY_CURRENT);
             var javaExecutables = new LinkedHashMap<LaunchIdentity, String>();
-            var javaExecutable = runtimeLauncher.get().getExecutablePath().getAsFile().getAbsolutePath();
+            var javaExecutable = injectJavaExec
+                    ? runtimeLauncher.get().getExecutablePath().getAsFile().getAbsolutePath()
+                    : null;
             var eclipseProjectName = Objects.requireNonNullElse(eclipseModel.getProject().getName(), project.getName());
 
             for (var run : runs) {
@@ -56,16 +65,19 @@ final class VsCodeIntegration extends EclipseIntegration {
                 var runIdeName = run.getIdeName().get();
                 var configurationName = configurationName(runIdeName, eclipseProjectName);
                 if (addVscodeLaunchConfiguration(
-                        project, run, prepareTask, launchWriter, classpath, configurationName, eclipseProjectName)) {
+                        project, run, prepareTask, launchWriter, classpath, configurationName, eclipseProjectName)
+                        && injectJavaExec) {
                     javaExecutables.put(new LaunchIdentity(configurationName, eclipseProjectName), javaExecutable);
                 }
             }
 
             try {
                 launchWriter.writeToLatestJson(project.getRootDir().toPath());
-                setJavaExecutables(
-                        project.getRootDir().toPath().resolve(".vscode/launch.json"),
-                        javaExecutables);
+                if (injectJavaExec) {
+                    setJavaExecutables(
+                            project.getRootDir().toPath().resolve(".vscode/launch.json"),
+                            javaExecutables);
+                }
             } catch (final IOException e) {
                 throw new RuntimeException("Failed to write VSCode launch files", e);
             }

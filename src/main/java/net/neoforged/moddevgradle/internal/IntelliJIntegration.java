@@ -86,8 +86,9 @@ final class IntelliJIntegration extends IdeIntegration {
     @Override
     public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
             Iterable<RunModel> runs,
-            RunClasspathProfile classpath,
+            RunExecutionProfile executionProfile,
             Provider<JavaLauncher> runtimeLauncher) {
+        var classpath = executionProfile.classpath();
         // IDEA Sync has no real notion of tasks or providers or similar
         project.afterEvaluate(ignored -> {
 

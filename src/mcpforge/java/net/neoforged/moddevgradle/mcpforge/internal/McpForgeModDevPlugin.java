@@ -2,7 +2,9 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
@@ -10,6 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.jar.JarFile;
@@ -18,18 +22,21 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.inject.Inject;
 import net.neoforged.minecraftdependencies.MinecraftDependenciesPlugin;
+import net.neoforged.moddevgradle.dsl.InternalModelHelper;
 import net.neoforged.moddevgradle.internal.ArtifactNamingStrategy;
 import net.neoforged.moddevgradle.internal.Branding;
 import net.neoforged.moddevgradle.internal.DataFileCollections;
+import net.neoforged.moddevgradle.internal.ExtractNatives;
 import net.neoforged.moddevgradle.internal.McpToolchainHooks;
 import net.neoforged.moddevgradle.internal.ModDevArtifactsWorkflow;
 import net.neoforged.moddevgradle.internal.ModDevRunWorkflow;
 import net.neoforged.moddevgradle.internal.ModdingDependencies;
 import net.neoforged.moddevgradle.internal.RunExecutionProfile;
 import net.neoforged.moddevgradle.internal.RunGameTask;
-import net.neoforged.moddevgradle.internal.RunTemplateParameters;
+import net.neoforged.moddevgradle.internal.UserDevConfig;
 import net.neoforged.moddevgradle.internal.jarjar.JarJarPlugin;
 import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
+import net.neoforged.moddevgradle.internal.utils.OperatingSystem;
 import net.neoforged.moddevgradle.internal.utils.StringUtils;
 import net.neoforged.moddevgradle.legacyforge.dsl.ObfuscationExtension;
 import net.neoforged.moddevgradle.legacyforge.internal.LegacyRepositoriesPlugin;
@@ -38,6 +45,7 @@ import net.neoforged.moddevgradle.legacyforge.internal.NonStrictDependencyTransf
 import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeExtension;
 import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeModdingSettings;
 import net.neoforged.nfrtgradle.CreateMinecraftArtifacts;
+import net.neoforged.nfrtgradle.DownloadAssets;
 import net.neoforged.nfrtgradle.DownloadedAssetsReference;
 import net.neoforged.nfrtgradle.NeoFormRuntimeExtension;
 import net.neoforged.nfrtgradle.NeoFormRuntimePlugin;
@@ -52,6 +60,7 @@ import org.gradle.api.artifacts.type.ArtifactTypeDefinition;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.FileCollection;
+import org.gradle.api.file.RegularFile;
 import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.JavaLibraryPlugin;
 import org.gradle.api.plugins.JavaPlugin;
@@ -193,6 +202,16 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         project.getExtensions().add(
                 McpToolchainHooks.EXTENSION_NAME,
                 new McpHooks(profile, automaticCoremods, runtimeModClasspath, mixin.getEarlyRunClasspath()));
+        if (profile.nativeProfile().configuresLegacyLwjgl2Natives()) {
+            // The MinecraftMachina LWJGL2 Apple replacement ships both liblwjgl.dylib and liblwjgl.jnilib.
+            // LWJGL2 only loads the jnilib name on macOS, so extract the dylib under the jnilib name (second
+            // pass, overwriting) to make sure the arm64 replacement wins over vanilla's x86_64 natives.
+            project.getTasks().withType(ExtractNatives.class).configureEach(task -> task.getExtractionOverrides().add(
+                    new ExtractNatives.ExtractionOverride(
+                            "lwjgl-platform-2.9.4-nightly-20150209-mmachina.2-natives-osx.jar",
+                            List.of("liblwjgl.dylib", "openal.dylib"),
+                            Map.of("liblwjgl.dylib", "liblwjgl.jnilib"))));
+        }
         configureRunTasks(project, profile);
         var platformSetup = createPlatformSetup(depFactory, profile);
         var dependencies = platformSetup.dependencies();
@@ -239,11 +258,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         };
         obf.getSrgToNamedMappings().set(mappingsCsv);
         var notchToIntermediate = artifacts.requestAdditionalMinecraftArtifact("notchToIntermediaryMapping", "notchToIntermediate.srg");
-        var runTemplateParameters = RunTemplateParameters.empty();
         if (profile.userdevProfile().suppliesRunEnvironment()) {
-            runTemplateParameters = new RunTemplateParameters(Map.of(
-                    "{mcp_to_srg}", intermediateToNamedTsrg.map(file -> file.getAsFile().getAbsolutePath()),
-                    "{mcp_mappings}", mappingsCsv.map(file -> file.getAsFile().getAbsolutePath())));
+            configureUserDevRunEnvironment(
+                    project, extension, dependencies, artifacts, intermediateToNamedTsrg, mappingsCsv);
         }
 
         // ForgeGradle-2 compatibility: mirror the MCP data into the FG-2 cache layout
@@ -284,8 +301,14 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 artifacts,
                 extension.getRuns(),
                 new RunExecutionProfile(
-                        profile.runtimeClasspath(), profile.javaProfile().runtimeJavaVersion()),
-                runTemplateParameters);
+                        profile.runtimeClasspath(), profile.javaProfile().runtimeJavaVersion()));
+
+        // The 1.12.2 Forge splash screen crashes the client on macOS; disable it when preparing client-like runs.
+        // This runs after ModDevRunWorkflow.create so the prepare tasks exist for runs registered before enable().
+        if (profile.compatibility().legacyForgeSplashWorkaroundEnabled()
+                && OperatingSystem.current() == OperatingSystem.MACOS) {
+            configureLegacyForgeSplashWorkaround(project, extension);
+        }
 
         extension.getRuns().configureEach(run -> {
             // Old BSL versions before 2022 did not export any packages, blocking DevLaunch from the main method.
@@ -387,6 +410,99 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         });
     }
 
+    /**
+     * Cleanroom-style userdev supplies the legacy launch environment through the run templates in its userdev
+     * config. Applies the template environment variables to every run, substituting the placeholders that
+     * ForgeGradle historically provided ({@code {asset_index}}, {@code {assets_root}}, {@code {natives}},
+     * {@code {mcp_to_srg}} and {@code {mcp_mappings}}).
+     */
+    private static void configureUserDevRunEnvironment(
+            Project project,
+            McpForgeExtension extension,
+            ModdingDependencies dependencies,
+            ModDevArtifactsWorkflow artifacts,
+            Provider<RegularFile> intermediateToNamedTsrg,
+            Provider<RegularFile> mappingsCsv) {
+        var runTypesConfigDependency = dependencies.runTypesConfigDependency();
+        var runTemplatesConfig = project.getConfigurations().create("mcpForgeRunTemplatesConfigOnly", spec -> {
+            spec.setDescription("Resolves exclusively the userdev JSON for computing run environment variables");
+            spec.setCanBeResolved(true);
+            spec.setCanBeConsumed(false);
+            spec.setTransitive(false);
+            if (runTypesConfigDependency != null) {
+                spec.getDependencies().add(runTypesConfigDependency.copy());
+            }
+        });
+        var runTemplates = project.files(runTemplatesConfig);
+        var assetPropertiesFile = artifacts.downloadAssets().flatMap(DownloadAssets::getAssetPropertiesFile);
+
+        extension.getRuns().configureEach(run -> run.getEnvironment().putAll(project.provider(() -> {
+            var runType = run.getType().get();
+            var config = UserDevConfig.from(runTemplates.getSingleFile());
+            var template = config.runs().get(runType);
+            if (template == null) {
+                throw new InvalidUserCodeException("Run type '" + runType + "' is not present in the userdev config");
+            }
+
+            var assetProperties = DownloadedAssetsReference.loadProperties(assetPropertiesFile.get().getAsFile());
+            var placeholders = new LinkedHashMap<String, String>();
+            placeholders.put("{asset_index}", Objects.requireNonNull(assetProperties.assetIndex(), "asset_index"));
+            placeholders.put("{assets_root}", Objects.requireNonNull(assetProperties.assetsRoot(), "assets_root"));
+            placeholders.put("{natives}", run.getGameDirectory().get().dir("natives").getAsFile().getAbsolutePath());
+            placeholders.put("{mcp_to_srg}", intermediateToNamedTsrg.get().getAsFile().getAbsolutePath());
+            placeholders.put("{mcp_mappings}", mappingsCsv.get().getAsFile().getAbsolutePath());
+
+            var environment = new LinkedHashMap<>(template.env());
+            environment.replaceAll((key, value) -> {
+                for (var placeholder : placeholders.entrySet()) {
+                    value = value.replace(placeholder.getKey(), placeholder.getValue());
+                }
+                return value;
+            });
+            return environment;
+        })));
+    }
+
+    /**
+     * The legacy Forge splash screen crashes the client on macOS. Writes {@code config/splash.properties} with
+     * {@code enabled=false} into the game directory when preparing client-like runs, preserving other properties.
+     */
+    private static void configureLegacyForgeSplashWorkaround(Project project, McpForgeExtension extension) {
+        extension.getRuns().configureEach(run -> {
+            // Capture only providers; the task action must not access the Project or the run model itself.
+            var runType = run.getType();
+            var gameDirectory = run.getGameDirectory();
+            project.getTasks().named(InternalModelHelper.nameOfRun(run, "prepare", "run")).configure(task -> task.doLast(ignored -> {
+                if (!isClientRunType(runType.get())) {
+                    return;
+                }
+
+                var splashConfig = gameDirectory.get().getAsFile().toPath().resolve("config/splash.properties");
+                try {
+                    Files.createDirectories(splashConfig.getParent());
+
+                    var properties = new Properties();
+                    if (Files.isRegularFile(splashConfig)) {
+                        try (var reader = Files.newBufferedReader(splashConfig, StandardCharsets.UTF_8)) {
+                            properties.load(reader);
+                        }
+                    }
+                    properties.setProperty("enabled", "false");
+
+                    try (var writer = Files.newBufferedWriter(splashConfig, StandardCharsets.UTF_8)) {
+                        properties.store(writer, "Splash screen properties");
+                    }
+                } catch (IOException e) {
+                    throw new UncheckedIOException("Failed to disable the legacy Forge splash screen in " + splashConfig, e);
+                }
+            }));
+        });
+    }
+
+    private static boolean isClientRunType(String runType) {
+        return runType.equals("client") || runType.equals("data") || runType.equals("clientData");
+    }
+
     private static PlatformSetup createPlatformSetup(
             DependencyFactory dependencyFactory,
             ResolvedMcpPlatform profile) {
@@ -427,8 +543,16 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             List<ResolvedMcpPlatform.RequiredRepository> requiredRepositories) {
         for (var requiredRepository : requiredRepositories) {
             switch (requiredRepository) {
-                case MOJANG_LIBRARIES, FORGE -> {
-                    // LegacyRepositoriesPlugin already owns these repositories.
+                case MOJANG_LIBRARIES -> {
+                    // LegacyRepositoriesPlugin already owns this repository.
+                }
+                case FORGE -> {
+                    // LegacyRepositoriesPlugin owns the primary (POM-based) MinecraftForge repository.
+                    // Legacy MCP-era modules on the Forge Maven are partially jar-only (no POM published), e.g.
+                    // net.minecraftforge:legacydev pulled in through the Forge 1.12.2 userdev3 library list.
+                    // Gradle's default metadata sources reject those, so add a scoped fallback that also accepts
+                    // plain artifacts. It is only consulted when the primary repository finds no POM.
+                    configureForgeArtifactMetadataRepository(project, requiredRepository);
                 }
                 case MAVEN_CENTRAL -> {
                     if (project.getRepositories().findByName(RepositoryHandler.DEFAULT_MAVEN_CENTRAL_REPO_NAME) == null) {
@@ -464,6 +588,29 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         }
         repositories.remove(central);
         repositories.add(mojangIndex, central);
+    }
+
+    private static void configureForgeArtifactMetadataRepository(
+            Project project,
+            ResolvedMcpPlatform.RequiredRepository requiredRepository) {
+        var name = "MinecraftForge (artifact metadata)";
+        if (project.getRepositories().findByName(name) != null) {
+            return;
+        }
+        project.getRepositories().maven(repository -> {
+            repository.setName(name);
+            repository.setUrl(URI.create(requiredRepository.url()));
+            repository.metadataSources(sources -> {
+                sources.mavenPom();
+                sources.artifact();
+            });
+            // Scoped to the groups the toolchain resolves from the Forge Maven through Gradle; jar-only modules
+            // exist in both (legacydev under net.minecraftforge, MCP data zips under de.oceanlabs.mcp).
+            repository.content(content -> {
+                content.includeGroup("net.minecraftforge");
+                content.includeGroup("de.oceanlabs.mcp");
+            });
+        });
     }
 
     private static void configureMavenRepository(
@@ -880,7 +1027,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         private static final String COREMOD_PROPERTY = "fml.coreMods.load";
 
         private final ResolvedMcpPlatform.NativeProfile nativeProfile;
-        private final ResolvedMcpPlatform.CompatibilityProfile compatibility;
         private final ResolvedMcpPlatform.PlatformBehavior behavior;
         private final Provider<String> automaticCoremods;
         private final FileCollection runtimeModClasspath;
@@ -893,7 +1039,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 FileCollection runtimeModClasspath,
                 ConfigurableFileCollection mixinEarlyRunClasspath) {
             nativeProfile = profile.nativeProfile();
-            compatibility = profile.compatibility();
             behavior = profile.behavior();
             this.automaticCoremods = automaticCoremods;
             this.runtimeModClasspath = runtimeModClasspath;
@@ -942,11 +1087,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             return nativeProfile.configuresLegacyLwjgl2Natives()
                     && Lwjgl2Natives.shouldUseAppleNativeReplacement(
                             minecraftVersion, System.getProperty("os.name"), System.getProperty("os.arch"));
-        }
-
-        @Override
-        public boolean needsLegacyForgeSplashDisabled(String minecraftVersion) {
-            return compatibility.legacyForgeSplashWorkaroundEnabled();
         }
 
         @Override

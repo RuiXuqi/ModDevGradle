@@ -80,41 +80,11 @@ public record ModDevArtifactsWorkflow(
                 interfaceInjectionData,
                 versionCapabilities,
                 disableRecompilation,
-                null);
-    }
-
-    public static ModDevArtifactsWorkflow create(Project project,
-            Collection<SourceSet> enabledSourceSets,
-            Branding branding,
-            ModDevExtension extension,
-            ModdingDependencies moddingDependencies,
-            ArtifactNamingStrategy artifactNamingStrategy,
-            Configuration accessTransformers,
-            Configuration interfaceInjectionData,
-            VersionCapabilitiesInternal versionCapabilities,
-            boolean disableRecompilation,
-            @Nullable String legacyMcpMappings) {
-        return create(
-                project,
-                enabledSourceSets,
-                branding,
-                extension,
-                moddingDependencies,
-                artifactNamingStrategy,
-                accessTransformers,
-                interfaceInjectionData,
-                versionCapabilities,
-                disableRecompilation,
-                legacyMcpMappings,
+                null,
                 versionCapabilities.javaVersion(),
                 versionCapabilities.javaVersion(),
                 versionCapabilities.javaVersion(),
-                legacyMcpMappings == null
-                        ? List.of()
-                        : List.of(
-                                "https://repo1.maven.org/maven2/",
-                                "https://libraries.minecraft.net/",
-                                "https://maven.minecraftforge.net/"));
+                List.of());
     }
 
     public static ModDevArtifactsWorkflow create(Project project,
@@ -215,10 +185,6 @@ public record ModDevArtifactsWorkflow(
             task.getParchmentConflictResolutionPrefix().set(parchment.getConflictResolutionPrefix());
             if (legacyMcpMappings != null) {
                 task.getLegacyMcpMappings().set(legacyMcpMappings);
-                // Legacy MCP versions (e.g. 1.12.2) depend on libraries that are not available on the NeoForged Maven
-                // NFRT consults by default: lzma:lzma only lives on Mojang's library repository, vecmath/trove4j on
-                // Maven Central, and the Scala/JLine/etc. deps on the Forge Maven. Point NFRT at all of them so the
-                // recompile compile-classpath can be resolved.
             }
             task.getAdditionalRepositories().addAll(additionalRepositories);
 

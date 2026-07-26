@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Set;
 import net.neoforged.moddevgradle.AbstractProjectBuilderTest;
 import net.neoforged.moddevgradle.internal.ExtractNatives;
-import net.neoforged.moddevgradle.internal.ModDevRunWorkflow;
 import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
 import net.neoforged.moddevgradle.legacyforge.dsl.LegacyForgeExtension;
 import net.neoforged.moddevgradle.legacyforge.internal.LegacyForgeModDevPlugin;
@@ -85,20 +84,20 @@ public class LegacyModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
-    void testLegacyRunExtractsNatives() {
+    void testLegacyRunDoesNotExtractNativesWithoutMcpToolchainHooks() {
         extension.getRuns().create("client").client();
         project.getExtensions().configure(net.neoforged.nfrtgradle.NeoFormRuntimeExtension.class, nfrt -> nfrt.getVersion().set("2.0.27-legacy"));
 
         extension.setVersion("1.12.2-14.23.5.2860");
 
+        // Native extraction is opt-in via McpToolchainHooks; the legacy plugin does not register any,
+        // so the extraction task exists but remains disabled (matching upstream behavior).
         var extractNatives = project.getTasks().named("extractClientNatives", ExtractNatives.class);
         assertThat(project.getTasks().getNames()).contains("extractClientNatives");
         assertThat(project.getTasks().named("prepareClientRun").get().getDependsOn())
                 .contains(extractNatives);
 
-        var task = extractNatives.get();
-        assertThat(task.getEnabledForRun().get()).isTrue();
-        assertThat(task.getNativeLibraries().getFrom()).contains(project.getConfigurations().getByName("clientNativeLibraries"));
+        assertThat(extractNatives.get().getEnabledForRun().get()).isFalse();
     }
 
     @Test
@@ -175,5 +174,4 @@ public class LegacyModDevPluginTest extends AbstractProjectBuilderTest {
         assertThatDependencies(configurationName).contains(MODDING_COMPILE_DEPENDENCIES);
         assertThatDependencies(configurationName).contains(MODDING_RUNTIME_ONLY_DEPENDENCIES);
     }
-
 }

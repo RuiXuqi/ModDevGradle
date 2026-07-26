@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.stream.Collectors;
 import net.neoforged.moddevgradle.internal.utils.FileUtils;
 import net.neoforged.moddevgradle.internal.utils.OperatingSystem;
@@ -123,6 +122,13 @@ abstract class PrepareRunOrTest extends DefaultTask {
     @Input
     public abstract Property<Boolean> getDevLogin();
 
+    /**
+     * If set, {@code -XstartOnFirstThread} is not added to macOS client runs. Used by toolchains whose
+     * LWJGL replacement must not run on the first thread (e.g. the legacy Apple LWJGL2 replacement).
+     */
+    @Input
+    abstract Property<Boolean> getSuppressXStartOnFirstThread();
+
     private final ProgramArgsFormat programArgsFormat;
 
     protected PrepareRunOrTest(ProgramArgsFormat programArgsFormat) {
@@ -130,6 +136,7 @@ abstract class PrepareRunOrTest extends DefaultTask {
         getInputs().property("gameDirectoryPath", getGameDirectory().map(directory -> directory.getAsFile().getAbsolutePath()));
         getVersionCapabilities().convention(VersionCapabilitiesInternal.latest());
         getDevLogin().convention(false);
+        getSuppressXStartOnFirstThread().convention(false);
     }
 
     protected abstract UserDevRunType resolveRunType(UserDevConfig userDevConfig);
@@ -151,16 +158,11 @@ abstract class PrepareRunOrTest extends DefaultTask {
             }
             result.add(RunUtils.escapeJvmArg(arg));
         }
-        if (isClientDistribution() && OperatingSystem.current() == OperatingSystem.MACOS && !usesLegacyAppleLwjgl2()) {
+        if (isClientDistribution() && OperatingSystem.current() == OperatingSystem.MACOS && !getSuppressXStartOnFirstThread().get()) {
             // TODO: it might be more future-proof to source this from the platform args in the MC version json
             result.add("-XstartOnFirstThread");
         }
         return result;
-    }
-
-    private boolean usesLegacyAppleLwjgl2() {
-        return McpToolchainHooks.get(getProject())
-                .usesLegacyAppleLwjgl2(getVersionCapabilities().get().minecraftVersion());
     }
 
     @TaskAction
@@ -192,30 +194,6 @@ abstract class PrepareRunOrTest extends DefaultTask {
 
         writeJvmArguments(runConfig, sysProps);
         writeProgramArguments(runConfig, mainClass);
-        configureLegacyForgeSplash(runDir);
-    }
-
-    private void configureLegacyForgeSplash(File runDir) throws IOException {
-        if (!isClientDistribution()
-                || OperatingSystem.current() != OperatingSystem.MACOS
-                || !McpToolchainHooks.get(getProject()).needsLegacyForgeSplashDisabled(getVersionCapabilities().get().minecraftVersion())) {
-            return;
-        }
-
-        var splashConfig = runDir.toPath().resolve("config/splash.properties");
-        Files.createDirectories(splashConfig.getParent());
-
-        var properties = new Properties();
-        if (Files.isRegularFile(splashConfig)) {
-            try (var reader = Files.newBufferedReader(splashConfig, StandardCharsets.UTF_8)) {
-                properties.load(reader);
-            }
-        }
-        properties.setProperty("enabled", "false");
-
-        try (var writer = Files.newBufferedWriter(splashConfig, StandardCharsets.UTF_8)) {
-            properties.store(writer, "Splash screen properties");
-        }
     }
 
     private UserDevConfig loadUserDevConfig(File userDevFile) {

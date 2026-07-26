@@ -3,10 +3,8 @@ package net.neoforged.moddevgradle.internal;
 import java.io.File;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import net.neoforged.minecraftdependencies.MinecraftDistribution;
@@ -17,7 +15,6 @@ import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import net.neoforged.nfrtgradle.CreateMinecraftArtifacts;
 import net.neoforged.nfrtgradle.DownloadAssets;
-import net.neoforged.nfrtgradle.DownloadedAssetsReference;
 import org.gradle.api.DomainObjectCollection;
 import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.Named;
@@ -81,8 +78,7 @@ public class ModDevRunWorkflow {
             ModuleDependency gameLibrariesDependency,
             DomainObjectCollection<RunModel> runs,
             VersionCapabilitiesInternal versionCapabilities,
-            RunExecutionProfile executionProfile,
-            RunTemplateParameters templateParameters) {
+            RunExecutionProfile executionProfile) {
         this.project = project;
         this.branding = branding;
         this.modulePathDependency = modulePathDependency;
@@ -146,8 +142,7 @@ public class ModDevRunWorkflow {
                 configureLegacyClasspath,
                 artifactsWorkflow.downloadAssets().flatMap(DownloadAssets::getAssetPropertiesFile),
                 versionCapabilities,
-                executionProfile,
-                templateParameters);
+                executionProfile);
     }
 
     private static void forbidAdditionalRuntimeDependencies(Configuration configuration, VersionCapabilitiesInternal versionCapabilities) {
@@ -184,16 +179,14 @@ public class ModDevRunWorkflow {
                 branding,
                 artifactsWorkflow,
                 runs,
-                RunExecutionProfile.projectToolchain(RunClasspathProfile.modFolders()),
-                RunTemplateParameters.empty());
+                RunExecutionProfile.projectToolchain(RunClasspathProfile.modFolders()));
     }
 
     public static ModDevRunWorkflow create(Project project,
             Branding branding,
             ModDevArtifactsWorkflow artifactsWorkflow,
             DomainObjectCollection<RunModel> runs,
-            RunExecutionProfile executionProfile,
-            RunTemplateParameters templateParameters) {
+            RunExecutionProfile executionProfile) {
         var dependencies = artifactsWorkflow.dependencies();
         var versionCapabilites = artifactsWorkflow.versionCapabilities();
 
@@ -207,8 +200,7 @@ public class ModDevRunWorkflow {
                 dependencies.gameLibrariesDependency(),
                 runs,
                 versionCapabilites,
-                executionProfile,
-                templateParameters);
+                executionProfile);
 
         project.getExtensions().add(EXTENSION_NAME, workflow);
 
@@ -289,8 +281,7 @@ public class ModDevRunWorkflow {
                 configureLegacyClasspath,
                 assetPropertiesFile,
                 versionCapabilities,
-                RunExecutionProfile.projectToolchain(RunClasspathProfile.modFolders()),
-                RunTemplateParameters.empty());
+                RunExecutionProfile.projectToolchain(RunClasspathProfile.modFolders()));
     }
 
     public static void setupRuns(
@@ -303,12 +294,13 @@ public class ModDevRunWorkflow {
             Consumer<Configuration> configureLegacyClasspath,
             Provider<RegularFile> assetPropertiesFile,
             VersionCapabilitiesInternal versionCapabilities,
-            RunExecutionProfile executionProfile,
-            RunTemplateParameters templateParameters) {
+            RunExecutionProfile executionProfile) {
         var dependencyFactory = project.getDependencyFactory();
         var ideIntegration = IdeIntegration.of(project, branding);
         var runtimeLauncher = getRuntimeLauncher(project, executionProfile);
         var classpath = executionProfile.classpath();
+        // Old JVMs (before Java 9) cannot expand @argfiles themselves, so the run task has to do it.
+        var expandArgFiles = !executionProfile.usesProjectToolchain() && executionProfile.fixedJavaVersion() < 9;
 
         // Create a configuration to resolve DevLaunch and DevLogin without leaking them to consumers
         var supplyDevLogin = project.provider(() -> runs.stream().anyMatch(model -> model.getDevLogin().get()));
@@ -338,14 +330,6 @@ public class ModDevRunWorkflow {
             }
             var modFoldersProvider = RunUtils.getGradleModFoldersProvider(
                     project, run.getLoadedMods(), null, classpath, run.getSourceSet());
-            if (!templateParameters.isEmpty()) {
-                run.getEnvironment().putAll(getUserDevEnvironment(
-                        project,
-                        runTemplatesSourceFile,
-                        run,
-                        assetPropertiesFile,
-                        templateParameters));
-            }
             var prepareRunTask = setupRunInGradle(
                     project,
                     branding,
@@ -358,43 +342,11 @@ public class ModDevRunWorkflow {
                     versionCapabilities,
                     createLaunchScriptsTask,
                     modFoldersProvider,
-                    runtimeLauncher);
+                    runtimeLauncher,
+                    expandArgFiles);
             prepareRunTasks.put(run, prepareRunTask);
         });
-        ideIntegration.configureRuns(prepareRunTasks, runs, classpath, runtimeLauncher);
-    }
-
-    private static Provider<Map<String, String>> getUserDevEnvironment(
-            Project project,
-            Object runTemplatesSourceFile,
-            RunModel run,
-            Provider<RegularFile> assetPropertiesFile,
-            RunTemplateParameters templateParameters) {
-        var runTemplates = project.files(runTemplatesSourceFile);
-        return project.provider(() -> {
-            var runType = RunUtils.getRequiredType(project, run).get();
-            var config = UserDevConfig.from(runTemplates.getSingleFile());
-            var template = config.runs().get(runType);
-            if (template == null) {
-                throw new InvalidUserCodeException("Run type '" + runType + "' is not present in the userdev config");
-            }
-
-            var assetProperties = DownloadedAssetsReference.loadProperties(assetPropertiesFile.get().getAsFile());
-            var placeholders = new LinkedHashMap<String, String>();
-            placeholders.put("{asset_index}", Objects.requireNonNull(assetProperties.assetIndex(), "asset_index"));
-            placeholders.put("{assets_root}", Objects.requireNonNull(assetProperties.assetsRoot(), "assets_root"));
-            placeholders.put("{natives}", run.getGameDirectory().get().dir("natives").getAsFile().getAbsolutePath());
-            templateParameters.values().forEach((placeholder, value) -> placeholders.put(placeholder, value.get()));
-
-            var environment = new LinkedHashMap<>(template.env());
-            environment.replaceAll((key, value) -> {
-                for (var placeholder : placeholders.entrySet()) {
-                    value = value.replace(placeholder.getKey(), placeholder.getValue());
-                }
-                return value;
-            });
-            return environment;
-        });
+        ideIntegration.configureRuns(prepareRunTasks, runs, executionProfile, runtimeLauncher);
     }
 
     /**
@@ -415,10 +367,10 @@ public class ModDevRunWorkflow {
             VersionCapabilitiesInternal versionCapabilities,
             TaskProvider<Task> createLaunchScriptsTask,
             ModFoldersProvider modFoldersProvider,
-            Provider<JavaLauncher> runtimeLauncher) {
+            Provider<JavaLauncher> runtimeLauncher,
+            boolean expandArgFiles) {
         var ideIntegration = IdeIntegration.of(project, branding);
         var configurations = project.getConfigurations();
-        var javaExtension = ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class);
         var tasks = project.getTasks();
 
         var runtimeClasspathConfig = run.getSourceSet().map(SourceSet::getRuntimeClasspathConfigurationName)
@@ -491,11 +443,10 @@ public class ModDevRunWorkflow {
         if (usesLegacyNatives && mcpToolchainHooks.requiresExplicitNativeLibraryPath(versionCapabilities.minecraftVersion())) {
             var inheritedNativeLibraryPath = System.getProperty("java.library.path");
             var nativeLibraryPath = nativesDirectory.map(directory -> inheritedNativeLibraryPath == null
-                            || inheritedNativeLibraryPath.isBlank()
-                    ? directory.getAsFile().getAbsolutePath()
-                    : directory.getAsFile().getAbsolutePath() + File.pathSeparator + inheritedNativeLibraryPath);
-            run.getSystemProperties().putAll(run.getType().zip(nativeLibraryPath, (runType, path) ->
-                    isClientRunType(runType) ? Map.of("java.library.path", path) : Map.of()));
+                    || inheritedNativeLibraryPath.isBlank()
+                            ? directory.getAsFile().getAbsolutePath()
+                            : directory.getAsFile().getAbsolutePath() + File.pathSeparator + inheritedNativeLibraryPath);
+            run.getSystemProperties().putAll(run.getType().zip(nativeLibraryPath, (runType, path) -> isClientRunType(runType) ? Map.of("java.library.path", path) : Map.of()));
         }
         var extractNativesTask = tasks.register(InternalModelHelper.nameOfRun(run, "extract", "natives"), ExtractNatives.class, task -> {
             task.setGroup(branding.internalTaskGroup());
@@ -533,6 +484,7 @@ public class ModDevRunWorkflow {
             task.getGameLogLevel().set(run.getLogLevel());
             task.getDevLogin().set(run.getDevLogin());
             task.getVersionCapabilities().set(versionCapabilities);
+            task.getSuppressXStartOnFirstThread().set(mcpToolchainHooks.usesLegacyAppleLwjgl2(versionCapabilities.minecraftVersion()));
             task.dependsOn(extractNativesTask);
         });
         ideIntegration.runTaskOnProjectSync(prepareRunTask);
@@ -551,6 +503,7 @@ public class ModDevRunWorkflow {
             task.getProgramArgsFile().set(prepareRunTask.get().getProgramArgsFile().map(d -> d.getAsFile().getAbsolutePath()));
             task.getEnvironment().set(run.getEnvironment());
             task.getDiscoveryArgument().set(project.provider(modFoldersProvider::getArgument));
+            task.getExpandArgFiles().set(expandArgFiles);
             task.getJavaExecutable().set(runtimeLauncher.map(
                     launcher -> launcher.getExecutablePath().getAsFile().getAbsolutePath()));
         });
@@ -567,8 +520,14 @@ public class ModDevRunWorkflow {
             task.getGameDirectory().set(run.getGameDirectory());
 
             task.getEnvironmentProperty().set(run.getEnvironment());
-            task.getVmArgsFile().set(prepareRunTask.get().getVmArgsFile());
-            task.getProgramArgsFile().set(prepareRunTask.get().getProgramArgsFile());
+            if (expandArgFiles) {
+                // Old JVMs (before Java 9) cannot expand @argfiles themselves; the task reads them at execution time.
+                task.getVmArgsFile().set(prepareRunTask.get().getVmArgsFile());
+                task.getProgramArgsFile().set(prepareRunTask.get().getProgramArgsFile());
+            } else {
+                task.jvmArgs(RunUtils.getArgFileParameter(prepareRunTask.get().getVmArgsFile().get()).replace("\\", "\\\\"));
+                task.args(RunUtils.getArgFileParameter(prepareRunTask.get().getProgramArgsFile().get()).replace("\\", "\\\\"));
+            }
             task.getMainClass().set(RunUtils.DEV_LAUNCH_MAIN_CLASS);
             // Of course we need the arg files to be up-to-date ;)
             task.dependsOn(prepareRunTask);

@@ -1,5 +1,9 @@
 package net.neoforged.moddevgradle.internal;
 
+import java.io.Serializable;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ArchiveOperations;
@@ -7,6 +11,7 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.DuplicatesStrategy;
 import org.gradle.api.file.FileSystemOperations;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
@@ -14,6 +19,7 @@ import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
+import org.jetbrains.annotations.Nullable;
 
 public abstract class ExtractNatives extends DefaultTask {
     private final ArchiveOperations archiveOperations;
@@ -30,6 +36,13 @@ public abstract class ExtractNatives extends DefaultTask {
     @Input
     public abstract Property<Boolean> getEnabledForRun();
 
+    /**
+     * Platform-specific adjustments applied to individual native jars while extracting.
+     * With no overrides configured, every jar is extracted as-is.
+     */
+    @Input
+    public abstract ListProperty<ExtractionOverride> getExtractionOverrides();
+
     @Inject
     public ExtractNatives(ArchiveOperations archiveOperations, FileSystemOperations fileSystemOperations) {
         this.archiveOperations = archiveOperations;
@@ -43,13 +56,16 @@ public abstract class ExtractNatives extends DefaultTask {
             return;
         }
 
+        var overrides = getExtractionOverrides().get();
+
         fileSystemOperations.delete(spec -> spec.delete(getOutputDirectory()));
         fileSystemOperations.copy(spec -> {
             spec.into(getOutputDirectory());
             spec.setDuplicatesStrategy(DuplicatesStrategy.EXCLUDE);
             for (var nativeLibrary : getNativeLibraries()) {
-                if (isLwjgl2Arm64MacosNativePatch(nativeLibrary.getName())) {
-                    spec.from(archiveOperations.zipTree(nativeLibrary), copy -> copy.exclude("liblwjgl.dylib"));
+                var override = findOverride(overrides, nativeLibrary.getName());
+                if (override != null) {
+                    spec.from(archiveOperations.zipTree(nativeLibrary), copy -> copy.exclude(override.renames().keySet().toArray(String[]::new)));
                 } else {
                     spec.from(archiveOperations.zipTree(nativeLibrary));
                 }
@@ -58,17 +74,38 @@ public abstract class ExtractNatives extends DefaultTask {
         fileSystemOperations.copy(spec -> {
             spec.into(getOutputDirectory());
             for (var nativeLibrary : getNativeLibraries()) {
-                if (isLwjgl2Arm64MacosNativePatch(nativeLibrary.getName())) {
+                var override = findOverride(overrides, nativeLibrary.getName());
+                if (override != null && !override.secondPassIncludes().isEmpty()) {
                     spec.from(archiveOperations.zipTree(nativeLibrary), copy -> {
-                        copy.include("liblwjgl.dylib", "openal.dylib");
-                        copy.rename("liblwjgl\\.dylib", "liblwjgl.jnilib");
+                        copy.include(override.secondPassIncludes());
+                        // Gradle treats the first argument of rename(String, String) as a regex, so quote it
+                        override.renames().forEach((source, target) -> copy.rename(Pattern.quote(source), target));
                     });
                 }
             }
         });
     }
 
-    private static boolean isLwjgl2Arm64MacosNativePatch(String fileName) {
-        return fileName.equals("lwjgl-platform-2.9.4-nightly-20150209-mmachina.2-natives-osx.jar");
+    @Nullable
+    private static ExtractionOverride findOverride(List<ExtractionOverride> overrides, String jarFileName) {
+        for (var override : overrides) {
+            if (override.jarFileName().equals(jarFileName)) {
+                return override;
+            }
+        }
+        return null;
     }
+
+    /**
+     * Adjusts the extraction of a single native jar.
+     *
+     * <p>The jar is extracted in two passes: the first pass extracts all entries except the keys of
+     * {@code renames}, the second pass extracts only {@code secondPassIncludes}, applying {@code renames}
+     * to the extracted entries. Entries extracted in the second pass overwrite first-pass results.
+     *
+     * @param jarFileName        the file name of the native jar this override applies to
+     * @param secondPassIncludes entries to extract in the second pass, overwriting first-pass results
+     * @param renames            entry renames applied during the second pass; the keys are excluded from the first pass
+     */
+    public record ExtractionOverride(String jarFileName, List<String> secondPassIncludes, Map<String, String> renames) implements Serializable {}
 }

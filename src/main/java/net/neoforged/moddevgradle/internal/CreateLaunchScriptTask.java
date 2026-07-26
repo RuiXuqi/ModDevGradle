@@ -75,6 +75,14 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
     abstract Property<String> getDiscoveryArgument();
 
     /**
+     * Whether the argument files should be expanded (inlined) into the launch script instead of being
+     * referenced via {@code @argfile} parameters. This is needed for JVMs that cannot expand argfiles
+     * themselves (before Java 9).
+     */
+    @Input
+    abstract Property<Boolean> getExpandArgFiles();
+
+    /**
      * @see RunModel#getEnvironment()
      */
     @Input
@@ -96,6 +104,7 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
         getJavaExecutable().convention(getJavaToolchainService()
                 .launcherFor(java.getToolchain())
                 .map(javaLauncher -> javaLauncher.getExecutablePath().getAsFile().getAbsolutePath()));
+        getExpandArgFiles().convention(false);
     }
 
     @TaskAction
@@ -105,15 +114,20 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
             return;
         }
 
-        var javaCommand = createJavaCommand(
-                getJavaExecutable().get(),
-                getClasspathArgsFile().get().getAsFile(),
-                new File(getVmArgsFile().get()),
-                getDiscoveryArgument().get(),
-                new File(getProgramArgsFile().get()));
+        List<String> javaCommand;
+        if (getExpandArgFiles().get()) {
+            javaCommand = createInlinedJavaCommand(
+                    getJavaExecutable().get(),
+                    getClasspathArgsFile().get().getAsFile(),
+                    new File(getVmArgsFile().get()),
+                    getDiscoveryArgument().get(),
+                    new File(getProgramArgsFile().get()));
+        } else {
+            javaCommand = createArgFileJavaCommand();
+        }
 
         var os = OperatingSystem.current();
-        var environment = getMergedEnvironment();
+        var environment = getEnvironment().get();
         if (os == OperatingSystem.WINDOWS) {
             writeLaunchScriptForWindows(javaCommand, environment);
         } else {
@@ -121,11 +135,27 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
         }
     }
 
-    private Map<String, String> getMergedEnvironment() {
-        return new java.util.LinkedHashMap<>(getEnvironment().get());
+    /**
+     * Builds a launch command that references the argument files via {@code @argfile} parameters,
+     * leaving their expansion to the JVM. This keeps the command line short, which matters on Windows,
+     * where batch scripts are limited to 8191 characters per line.
+     */
+    private List<String> createArgFileJavaCommand() {
+        var javaCommand = new ArrayList<String>();
+        javaCommand.add(getJavaExecutable().get());
+        javaCommand.add("@" + getClasspathArgsFile().get().getAsFile().getAbsolutePath());
+        javaCommand.add("@" + getVmArgsFile().get());
+        javaCommand.add(getDiscoveryArgument().get());
+        javaCommand.add(RunUtils.DEV_LAUNCH_MAIN_CLASS);
+        javaCommand.add("@" + getProgramArgsFile().get());
+        return javaCommand;
     }
 
-    private static List<String> createJavaCommand(
+    /**
+     * Builds a launch command with the argument file contents inlined, for JVMs that cannot expand
+     * {@code @argfiles} themselves (before Java 9).
+     */
+    private static List<String> createInlinedJavaCommand(
             String javaExecutable,
             File classpathArgsFile,
             File vmArgsFile,
