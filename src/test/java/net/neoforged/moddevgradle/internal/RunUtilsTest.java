@@ -48,8 +48,8 @@ class RunUtilsTest {
     }
 
     @Test
-    void standardLayoutKeepsTheRuntimeClasspath(@TempDir Path tempDir) {
-        var fixture = createLayoutFixture(tempDir, RunClasspathLayout.STANDARD);
+    void modFoldersLayoutKeepsTheRuntimeClasspath(@TempDir Path tempDir) {
+        var fixture = createLayoutFixture(tempDir, RunClasspathProfile.modFolders());
 
         assertThat(fixture.launchClasspath().getFiles())
                 .containsExactlyInAnyOrderElementsOf(java.util.stream.Stream.concat(
@@ -61,15 +61,15 @@ class RunUtilsTest {
     }
 
     @Test
-    void cleanroomLayoutSeparatesOnlyKnownModOutputs(@TempDir Path tempDir) {
-        var fixture = createLayoutFixture(tempDir, RunClasspathLayout.CLEANROOM_EXTRA_PATH);
+    void isolatedLayoutSeparatesOnlyKnownModOutputs(@TempDir Path tempDir) {
+        var fixture = createLayoutFixture(tempDir, RunClasspathProfile.isolated("test.discovery.path"));
 
         assertThat(fixture.launchClasspath().getFiles())
                 .containsExactlyInAnyOrder(
                         fixture.dependencyJar(), fixture.unrelatedDirectory(), fixture.earlyLaunchResources())
                 .doesNotContain(fixture.modClasses(), fixture.modResources(), fixture.runtimeModJar());
         assertThat(fixture.modFolders().getArgument())
-                .isEqualTo("-Dcrl.dev.extrapath=" + List.of(
+                .isEqualTo("-Dtest.discovery.path=" + List.of(
                         fixture.modClasses(), fixture.modResources(), fixture.runtimeModJar())
                         .stream()
                         .map(File::getAbsolutePath)
@@ -77,7 +77,7 @@ class RunUtilsTest {
                         .collect(java.util.stream.Collectors.joining(File.pathSeparator)));
     }
 
-    private static LayoutFixture createLayoutFixture(Path tempDir, RunClasspathLayout layout) {
+    private static LayoutFixture createLayoutFixture(Path tempDir, RunClasspathProfile classpath) {
         var project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
         project.getPlugins().apply(JavaPlugin.class);
         var sourceSet = project.getExtensions().getByType(SourceSetContainer.class).getByName("main");
@@ -96,7 +96,8 @@ class RunUtilsTest {
         modFolder.getFolders().from(modClasses, modResources);
         var modFolders = project.getObjects().newInstance(ModFoldersProvider.class);
         modFolders.getModFolders().set(Map.of("test", modFolder));
-        modFolders.getLayout().set(layout);
+        modFolders.getLayout().set(classpath.layout());
+        modFolders.getDiscoveryProperty().set(classpath.discoveryProperty());
         modFolders.getAdditionalDiscoveryPaths().from(runtimeModJar, absentModJar);
         modFolders.getAdditionalLaunchPaths().from(earlyLaunchResources);
         modFolders.getRuntimeClasspath().from(sourceSet.getRuntimeClasspath());

@@ -82,15 +82,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(project.getConfigurations().getByName("mcpCoremodScan").getExtendsFrom())
                 .extracting(configuration -> configuration.getName())
                 .containsExactlyInAnyOrder("modImplementation", "modRuntimeOnly", "modApi");
-        assertThat(project.getConfigurations().getByName("mcpRuntimeModClasspath").getExtendsFrom())
-                .extracting(configuration -> configuration.getName())
-                .containsExactlyInAnyOrder("modImplementation", "modRuntimeOnly", "modApi");
-        assertThat(project.getConfigurations()
-                .getByName("mcpRuntimeModClasspath")
-                .getAttributes()
-                .getAttribute(Usage.USAGE_ATTRIBUTE)
-                .getName())
-                        .isEqualTo(Usage.JAVA_RUNTIME);
+        assertThat(project.getConfigurations().findByName("mcpRuntimeModClasspath")).isNull();
     }
 
     @Test
@@ -213,7 +205,13 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(project.getTasks().findByName("populateForgeGradleMcpCache")).isNull();
         assertThat(run.getEnvironment().get())
                 .containsEntry("FORGE_GROUP", "com.cleanroommc")
-                .containsEntry("FORGE_VERSION", "14.23.5.2864");
+                .containsEntry("FORGE_VERSION", "14.23.5.2864")
+                .containsEntry(
+                        "MCP_TO_SRG",
+                        project.file("build/moddev/artifacts/intermediateToNamed.tsrg").getAbsolutePath())
+                .containsEntry(
+                        "MCP_MAPPINGS",
+                        project.file("build/moddev/artifacts/intermediateToNamed.zip").getAbsolutePath());
         assertThat(run.getSystemProperties().get())
                 .containsEntry(
                         "mixin.env.refMapRemappingFile",
@@ -297,6 +295,16 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         assertThat(discoveryPaths.getFrom())
                 .containsExactly(project.getConfigurations().getByName("mcpRuntimeModClasspath"));
+        assertThat(project.getConfigurations().findByName("mcpCoremodScan")).isNull();
+        assertThat(project.getConfigurations().getByName("mcpRuntimeModClasspath").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .containsExactlyInAnyOrder("modImplementation", "modRuntimeOnly", "modApi");
+        assertThat(project.getConfigurations()
+                .getByName("mcpRuntimeModClasspath")
+                .getAttributes()
+                .getAttribute(Usage.USAGE_ATTRIBUTE)
+                .getName())
+                        .isEqualTo(Usage.JAVA_RUNTIME);
         assertThat(launchPaths.getFiles())
                 .containsExactly(project.file("build/mixin/run/main"));
         assertThat(run.getSystemProperties().get())

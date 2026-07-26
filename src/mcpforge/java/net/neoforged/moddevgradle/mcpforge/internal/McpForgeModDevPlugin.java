@@ -25,7 +25,6 @@ import net.neoforged.moddevgradle.internal.McpToolchainHooks;
 import net.neoforged.moddevgradle.internal.ModDevArtifactsWorkflow;
 import net.neoforged.moddevgradle.internal.ModDevRunWorkflow;
 import net.neoforged.moddevgradle.internal.ModdingDependencies;
-import net.neoforged.moddevgradle.internal.RunClasspathLayout;
 import net.neoforged.moddevgradle.internal.RunExecutionProfile;
 import net.neoforged.moddevgradle.internal.RunGameTask;
 import net.neoforged.moddevgradle.internal.RunTemplateParameters;
@@ -52,6 +51,7 @@ import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.JavaLibraryPlugin;
 import org.gradle.api.plugins.JavaPlugin;
@@ -165,8 +165,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 dataFileCollections.interfaceInjectionData().extension());
         // Collect Access Transformers declared by dependency jars via their FMLAT manifest (FG2/RFG parity).
         configureDependencyAccessTransformers(project);
-        configureDependencyCoremodScanning(project);
-        configureRuntimeModClasspath(project);
     }
 
     public void enable(Project project, McpForgeModdingSettings settings, McpForgeExtension extension) {
@@ -178,8 +176,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 settings.getMcpVersion(),
                 settings.getMcpMappings()));
         var versionCapabilities = profile.versionCapabilities();
-        if (profile.userdevProfile().usesInstallerMetadata()) {
-            configureCleanroomMetadata(
+        if (profile.userdevProfile().usesCleanroomMetadata()) {
+            CleanroomUserdevSupport.configureMetadata(
                     project,
                     NativePlatform.current(),
                     profile.userdevProfile().specificationVersion());
@@ -188,7 +186,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         validateProjectJavaToolchain(project, profile.javaProfile());
         configureRequiredRepositories(project, profile.requiredRepositories());
         var automaticCoremods = createAutomaticCoremods(project, profile);
-        var runtimeModClasspath = project.getConfigurations().getByName("mcpRuntimeModClasspath");
+        FileCollection runtimeModClasspath = profile.behavior().runDiscovery().runtimeModsOnDiscoveryPath()
+                ? configureRuntimeModClasspath(project)
+                : project.files();
         var mixin = ExtensionUtils.getExtension(project, MIXIN_EXTENSION, MixinExtension.class);
         project.getExtensions().add(
                 McpToolchainHooks.EXTENSION_NAME,
@@ -223,7 +223,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
 
         // Configure the mixin and obfuscation extensions.
         var obf = ExtensionUtils.getExtension(project, OBFUSCATION_EXTENSION, ObfuscationExtension.class);
-        mixin.getLegacyAnnotationProcessorDependenciesEnabled().set(profile.kind() != ResolvedMcpPlatform.Kind.CLEANROOM);
+        var mixinProfile = profile.behavior().mixin();
+        mixin.getLegacyAnnotationProcessorDependenciesEnabled()
+                .set(mixinProfile.legacyAnnotationProcessorDependenciesEnabled());
 
         var namedToIntermediate = artifacts.requestAdditionalMinecraftArtifact("namedToIntermediaryMapping", "namedToIntermediate.tsrg");
         obf.getNamedToSrgMappings().set(namedToIntermediate);
@@ -231,16 +233,17 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         var intermediateToNamedTsrg = artifacts.requestAdditionalMinecraftArtifact(
                 "intermediaryToNamedMappingTsrg", "intermediateToNamed.tsrg");
         var mappingsCsv = artifacts.requestAdditionalMinecraftArtifact("csvMapping", "intermediateToNamed.zip");
-        var mixinRuntimeMappings = profile.kind() == ResolvedMcpPlatform.Kind.CLEANROOM
-                ? intermediateToNamedTsrg
-                : intermediateToNamed;
+        var mixinRuntimeMappings = switch (mixinProfile.runtimeMappingFormat()) {
+            case SRG -> intermediateToNamed;
+            case TSRG -> intermediateToNamedTsrg;
+        };
         obf.getSrgToNamedMappings().set(mappingsCsv);
         var notchToIntermediate = artifacts.requestAdditionalMinecraftArtifact("notchToIntermediaryMapping", "notchToIntermediate.srg");
         var runTemplateParameters = RunTemplateParameters.empty();
         if (profile.userdevProfile().suppliesRunEnvironment()) {
-            runTemplateParameters = new RunTemplateParameters(
-                    intermediateToNamedTsrg.map(file -> file.getAsFile().getAbsolutePath()),
-                    mappingsCsv.map(file -> file.getAsFile().getAbsolutePath()));
+            runTemplateParameters = new RunTemplateParameters(Map.of(
+                    "{mcp_to_srg}", intermediateToNamedTsrg.map(file -> file.getAsFile().getAbsolutePath()),
+                    "{mcp_mappings}", mappingsCsv.map(file -> file.getAsFile().getAbsolutePath())));
         }
 
         // ForgeGradle-2 compatibility: mirror the MCP data into the FG-2 cache layout
@@ -281,7 +284,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 artifacts,
                 extension.getRuns(),
                 new RunExecutionProfile(
-                        profile.runtimeLayout(), profile.javaProfile().runtimeJavaVersion()),
+                        profile.runtimeClasspath(), profile.javaProfile().runtimeJavaVersion()),
                 runTemplateParameters);
 
         extension.getRuns().configureEach(run -> {
@@ -312,21 +315,21 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             }
 
             if (!versionCapabilities.modLocatorRework()
-                    && profile.runtimeLayout() == RunClasspathLayout.STANDARD) {
+                    && !profile.runtimeClasspath().excludesModOutputs()) {
                 // Pre-1.13 FML only loads a mod's resources from the @Mod class' source directory, so Gradle's split
                 // output (classes vs resources) leaves assets/mcmod.info/lang missing at runtime. Colocate them.
                 var modSourceSet = run.getSourceSet().get();
                 modSourceSet.getOutput().setResourcesDir(modSourceSet.getJava().getDestinationDirectory().get().getAsFile());
             }
 
-            // Cleanroom's Mixin refmap remapper parses TSRG v1 despite its internal SRG terminology.
             run.getSystemProperties().put("mixin.env.remapRefMap", "true");
             run.getSystemProperties().put("mixin.env.refMapRemappingFile", mixinRuntimeMappings.map(f -> f.getAsFile().getAbsolutePath()));
 
-            if (profile.runtimeLayout() == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+            if (mixinProfile.configSystemProperty() != null) {
+                var configSystemProperty = mixinProfile.configSystemProperty();
                 run.getSystemProperties().putAll(mixin.getConfigs().map(configs -> configs.isEmpty()
                         ? Map.of()
-                        : Map.of("crl.dev.mixin", String.join(",", configs))));
+                        : Map.of(configSystemProperty, String.join(",", configs))));
             } else {
                 run.getProgramArguments().addAll(mixin.getConfigs().map(cfgs -> cfgs.stream()
                         .flatMap(config -> Stream.of("--mixin.config", config))
@@ -393,8 +396,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 throw new IllegalStateException(profile.kind() + " is missing its loader version");
             }
             var loaderDependency = dependencyFactory.create(loaderArtifacts.platformDependencyNotation());
-            if (profile.userdevProfile().usesInstallerMetadata()) {
-                CleanroomRuntimeLibrarySelector.excludeObsoleteTransitives(loaderDependency);
+            if (profile.userdevProfile().usesCleanroomMetadata()) {
+                CleanroomUserdevSupport.configureLoaderDependency(loaderDependency);
             }
             var dependencies = ModdingDependencies.create(
                     loaderDependency,
@@ -418,25 +421,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     private record PlatformSetup(
             ModdingDependencies dependencies,
             ArtifactNamingStrategy artifactNamingStrategy) {}
-
-    private static void configureCleanroomMetadata(
-            Project project,
-            NativePlatform platform,
-            int expectedUserdevSpec) {
-        project.getDependencies().getComponents().withModule(
-                "com.cleanroommc:cleanroom",
-                CleanroomMetadataTransform.class,
-                configuration -> configuration.params(
-                        platform.operatingSystem().name(),
-                        platform.architecture().name(),
-                        expectedUserdevSpec));
-        for (var moduleName : CleanroomLwjglMetadataRule.MODULE_NAMES) {
-            project.getDependencies().getComponents().withModule(
-                    "org.lwjgl:" + moduleName,
-                    CleanroomLwjglMetadataRule.class,
-                    configuration -> configuration.params(platform.classifier()));
-        }
-    }
 
     private static void configureRequiredRepositories(
             Project project,
@@ -715,7 +699,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     }
 
     /** Creates the raw runtime-mod view used to discover dependency {@code FMLCorePlugin} manifests. */
-    private void configureDependencyCoremodScanning(Project project) {
+    private Configuration configureDependencyCoremodScanning(Project project) {
         var coremodScan = project.getConfigurations().create("mcpCoremodScan", c -> {
             c.setDescription("Runtime mod dependencies scanned for FMLCorePlugin manifests (raw SRG variant, no remapping)");
             c.setCanBeConsumed(false);
@@ -727,10 +711,11 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         for (var parentName : RUNTIME_MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
             coremodScan.extendsFrom(project.getConfigurations().getByName("mod" + StringUtils.capitalize(parentName)));
         }
+        return coremodScan;
     }
 
-    /** Creates the named runtime-mod view used by Cleanroom's native development discovery path. */
-    private void configureRuntimeModClasspath(Project project) {
+    /** Creates the named runtime-mod view used by platform-native development discovery. */
+    private Configuration configureRuntimeModClasspath(Project project) {
         var runtimeClasspath = project.getConfigurations().getByName(JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME);
         var runtimeMods = project.getConfigurations().create("mcpRuntimeModClasspath", c -> {
             c.setDescription("Runtime mod dependencies loaded through platform-native development discovery");
@@ -745,11 +730,13 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         for (var parentName : RUNTIME_MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
             runtimeMods.extendsFrom(project.getConfigurations().getByName("mod" + StringUtils.capitalize(parentName)));
         }
+        return runtimeMods;
     }
 
     private Provider<String> createAutomaticCoremods(Project project, ResolvedMcpPlatform profile) {
         var projectCoremod = project.getObjects().property(String.class).convention("");
-        if (!profile.compatibility().coremodDiscoveryEnabled()) {
+        var discovery = profile.behavior().dependencyCoremods();
+        if (!discovery.enabled()) {
             return projectCoremod;
         }
 
@@ -762,14 +749,12 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             projectCoremod.set(configuredProjectCoremod == null ? "" : configuredProjectCoremod);
         });
 
-        // Cleanroom discovers manifest-declared dependency coremods from crl.dev.extrapath itself.
-        if (profile.runtimeLayout() == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+        if (discovery == ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE) {
             return projectCoremod;
         }
 
-        return project.getConfigurations()
-                .named("mcpCoremodScan")
-                .flatMap(Configuration::getElements)
+        return configureDependencyCoremodScanning(project)
+                .getElements()
                 .zip(projectCoremod, (elements, configuredProjectCoremod) -> {
                     var files = new LinkedHashSet<File>();
                     elements.forEach(element -> files.add(element.getAsFile()));
@@ -896,19 +881,19 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
 
         private final ResolvedMcpPlatform.NativeProfile nativeProfile;
         private final ResolvedMcpPlatform.CompatibilityProfile compatibility;
-        private final RunClasspathLayout runtimeLayout;
+        private final ResolvedMcpPlatform.PlatformBehavior behavior;
         private final Provider<String> automaticCoremods;
-        private final Configuration runtimeModClasspath;
+        private final FileCollection runtimeModClasspath;
         private final ConfigurableFileCollection mixinEarlyRunClasspath;
 
         McpHooks(
                 ResolvedMcpPlatform profile,
                 Provider<String> automaticCoremods,
-                Configuration runtimeModClasspath,
+                FileCollection runtimeModClasspath,
                 ConfigurableFileCollection mixinEarlyRunClasspath) {
             nativeProfile = profile.nativeProfile();
             compatibility = profile.compatibility();
-            runtimeLayout = profile.runtimeLayout();
+            behavior = profile.behavior();
             this.automaticCoremods = automaticCoremods;
             this.runtimeModClasspath = runtimeModClasspath;
             this.mixinEarlyRunClasspath = mixinEarlyRunClasspath;
@@ -948,7 +933,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         @Override
         public Provider<Map<String, String>> prepareRunSystemProperties(
                 Provider<Map<String, String>> systemProperties) {
-            if (!compatibility.coremodDiscoveryEnabled()) {
+            if (!behavior.dependencyCoremods().enabled()) {
                 return systemProperties;
             }
             return automaticCoremods.zip(systemProperties, (discovered, configured) -> {
@@ -967,14 +952,14 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
 
         @Override
         public void configureAdditionalRunDiscoveryPaths(ConfigurableFileCollection discoveryPaths) {
-            if (runtimeLayout == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+            if (behavior.runDiscovery().runtimeModsOnDiscoveryPath()) {
                 discoveryPaths.from(runtimeModClasspath);
             }
         }
 
         @Override
         public void configureAdditionalRunClasspathPaths(ConfigurableFileCollection classpathPaths) {
-            if (runtimeLayout == RunClasspathLayout.CLEANROOM_EXTRA_PATH) {
+            if (behavior.runDiscovery().mixinResourcesOnLaunchClasspath()) {
                 classpathPaths.from(mixinEarlyRunClasspath);
             }
         }

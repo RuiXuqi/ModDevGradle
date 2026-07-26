@@ -86,7 +86,7 @@ final class IntelliJIntegration extends IdeIntegration {
     @Override
     public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
             Iterable<RunModel> runs,
-            RunClasspathLayout layout,
+            RunClasspathProfile classpath,
             Provider<JavaLauncher> runtimeLauncher) {
         // IDEA Sync has no real notion of tasks or providers or similar
         project.afterEvaluate(ignored -> {
@@ -108,7 +108,7 @@ final class IntelliJIntegration extends IdeIntegration {
                         LOG.info("Not creating IntelliJ run {} since it's explicitly disabled", run);
                         continue;
                     }
-                    addIntelliJRunConfiguration(project, runConfigurations, outputDirectory, run, prepareTask, layout);
+                    addIntelliJRunConfiguration(project, runConfigurations, outputDirectory, run, prepareTask, classpath);
                 }
             }
         });
@@ -182,9 +182,9 @@ final class IntelliJIntegration extends IdeIntegration {
             @Nullable Function<Project, File> outputDirectory,
             RunModel run,
             PrepareRun prepareTask,
-            RunClasspathLayout layout) {
-        if (layout.excludesModOutputs()) {
-            runConfigurations.add(createCleanroomGradleRunConfiguration(project, run));
+            RunClasspathProfile classpath) {
+        if (classpath.excludesModOutputs()) {
+            runConfigurations.add(createDelegatedGradleRunConfiguration(project, run));
             return;
         }
 
@@ -197,7 +197,7 @@ final class IntelliJIntegration extends IdeIntegration {
         }
         appRun.setModuleName(getIntellijModuleName(project, sourceSet));
         appRun.setWorkingDirectory(run.getGameDirectory().get().getAsFile().getAbsolutePath());
-        var modFoldersProvider = getModFoldersProvider(project, outputDirectory, run.getLoadedMods(), null, layout);
+        var modFoldersProvider = getModFoldersProvider(project, outputDirectory, run.getLoadedMods(), null, classpath);
         appRun.setEnvs(RunUtils.replaceModClassesEnv(run, modFoldersProvider));
         appRun.setJvmArgs(
                 RunUtils.escapeJvmArg(RunUtils.getArgFileParameter(prepareTask.getVmArgsFile().get()))
@@ -232,7 +232,7 @@ final class IntelliJIntegration extends IdeIntegration {
         runConfigurations.add(appRun);
     }
 
-    static Gradle createCleanroomGradleRunConfiguration(Project project, RunModel run) {
+    static Gradle createDelegatedGradleRunConfiguration(Project project, RunModel run) {
         var gradleRun = new ExtendedGradle(run.getIdeName().get(), getExtraIntelijRunProperties(run));
         gradleRun.setProject(project);
         gradleRun.setTaskNames(List.of(InternalModelHelper.nameOfRun(run, "run", "")));
@@ -252,14 +252,14 @@ final class IntelliJIntegration extends IdeIntegration {
             @Nullable Function<Project, File> outputDirectory,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod) {
-        return getModFoldersProvider(project, outputDirectory, modsProvider, testedMod, RunClasspathLayout.STANDARD);
+        return getModFoldersProvider(project, outputDirectory, modsProvider, testedMod, RunClasspathProfile.modFolders());
     }
 
     private static ModFoldersProvider getModFoldersProvider(Project project,
             @Nullable Function<Project, File> outputDirectory,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod,
-            RunClasspathLayout layout) {
+            RunClasspathProfile classpath) {
         Provider<Map<String, ModFolder>> folders;
         if (outputDirectory != null) {
             folders = RunUtils.buildModFolders(project, modsProvider, testedMod, (sourceSet, output) -> {
@@ -272,7 +272,8 @@ final class IntelliJIntegration extends IdeIntegration {
 
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(folders);
-        modFoldersProvider.getLayout().set(layout);
+        modFoldersProvider.getLayout().set(classpath.layout());
+        modFoldersProvider.getDiscoveryProperty().set(classpath.discoveryProperty());
         RunUtils.configureAdditionalRunPaths(project, modFoldersProvider);
         return modFoldersProvider;
     }

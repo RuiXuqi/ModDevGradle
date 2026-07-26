@@ -27,10 +27,11 @@ where the distributions actually differ:
 3. launch protocol and runtime Java;
 4. optional ForgeGradle 2 compatibility behavior.
 
-The first supported Cleanroom release is exactly 0.5.17-alpha, which uses the
-current 0.5.x artifact layout. Supporting any additional 0.5.x or older 0.3.x
-release is a separate compatibility decision; Unimined's only automated sample
-still targets 0.3.0-alpha and does not represent current metadata.
+Cleanroom `0.5.17-alpha` is the verified implementation and fixture baseline.
+The DSL does not impose a Cleanroom version range: releases and snapshots are
+accepted when their userdev and installer metadata satisfy the supported schema
+and capability checks. Unimined's only automated sample still targets
+`0.3.0-alpha` and does not establish that version's metadata compatibility.
 
 ## Verified baseline
 
@@ -152,7 +153,11 @@ The similarly named bridge artifacts have deliberately different scopes:
 - `LWJGLTransformer` maps the runtime `org.lwjglx.*` classes to `org.lwjgl.*`.
 
 NFRT therefore adds `lwjglx` only to the Cleanroom recompile classpath after
-excluding vanilla LWJGL 2. It must not leak into the final runtime graph.
+excluding vanilla LWJGL 2. It must not leak into the final runtime graph. The
+standalone NFRT command still detects the Cleanroom universal coordinate so it
+works without MDG, but the coordinate match, exclusions, and bridge dependency
+are owned by `compatibility/CleanroomRecompileClasspath`; the shared command only
+invokes that policy.
 
 Cleanroom development runs require project/mod output directories to be removed
 from the ordinary JVM classpath and passed as:
@@ -216,16 +221,57 @@ contains only immutable values and groups:
 - artifact input: main dependency, userdev notation/classifier, installer notation;
 - NFRT requirement: standard, Forge legacy MCP, or Cleanroom 1.12.2 minimum capability;
 - Java profile: external tools Java and game runtime Java;
-- runtime profile: standard versus Cleanroom extra-path classpath layout;
-- native profile: vanilla extraction, Forge LWJGL 2 replacement, or Cleanroom
-  classifier-on-runtime-classpath;
+- runtime classpath profile: mod-folder discovery versus an isolated discovery
+  path with a platform-provided property name;
+- native profile: vanilla extraction, Forge LWJGL 2 replacement, or natives
+  already supplied on the runtime classpath;
 - run profile: standard, Forge 1.12.2 legacy environment, or Cleanroom metadata-driven;
-- compatibility profile: FG2 cache properties, coremod discovery, splash workaround;
+- platform behavior: Mixin mapping/config transport, dependency coremod discovery,
+  and additional run discovery/classpath inputs;
+- compatibility profile: FG2 cache properties and the legacy Forge splash workaround;
 - required repositories.
 
 Callers should receive the resolved plan and not inspect platform names. This keeps
 Cleanroom conditionals out of `ModDevArtifactsWorkflow`, `ModDevRunWorkflow`, and
 task implementations.
+
+### 1a. Shared-responsibility audit
+
+The final implementation keeps shared code only where the interface describes a
+platform-independent mechanism:
+
+| Shared module | Retained responsibility | Why it remains shared |
+| --- | --- | --- |
+| `RunClasspathProfile` / `RunClasspathPartition` | Partition launch and discovery paths and encode a caller-provided discovery property | Gradle, all IDEs, and launch scripts must use one result; moving the partition into the Cleanroom adapter would duplicate launch integration |
+| `RunExecutionProfile` | Select project or fixed runtime Java | Java launcher selection is independent of platform identity |
+| `RunTemplateParameters` | Interpolate a map of caller-provided placeholders | The shared workflow no longer knows MCP placeholder names |
+| `McpToolchainHooks` | Accept extra discovery/classpath inputs and prepared properties | These are generic run-workflow extension points with no Cleanroom constants |
+| `ModDevArtifactsWorkflow` | Accept project/tools/runtime Java and repository inputs | The workflow executes supplied toolchain policy and does not select Cleanroom |
+| `UserDevConfig.from(File)` | Read raw or jar-contained userdev JSON | Both representations are legitimate userdev inputs and the parser removes duplicated callers |
+| NFRT `ExtensibleClasspath` | Exclude supplied Minecraft modules/groups | The operation is generic; the Cleanroom exclusion list is not |
+
+Platform policy remains local to `Cleanroom1122PlatformAdapter` and its metadata
+modules. The adapter supplies `crl.dev.extrapath`, TSRG Mixin remapping,
+`crl.dev.mixin`, platform-native dependency coremod discovery, runtime-mod discovery,
+early Mixin resources, Java 25, runtime-classpath natives, repositories, and
+Cleanroom userdev metadata. `McpForgeModDevPlugin` executes these explicit profiles;
+it does not infer them from `Kind.CLEANROOM` or from the classpath layout. Cleanroom
+metadata registration and obsolete-transitive filtering are implemented by
+`CleanroomUserdevSupport`, not by the shared workflow.
+
+Configurations introduced for one discovery strategy are created only when that
+strategy is selected: Forge 1.12.2 gets `mcpCoremodScan` for manifest scanning but
+not `mcpRuntimeModClasspath`; Cleanroom gets the runtime-mod view but relies on its
+native manifest discovery instead of the scan configuration. This avoids leaving
+inactive Cleanroom model objects in Forge projects.
+
+The final generated-classpath audit found current Cleanroom libraries rather than
+Forge-era copies: ASM 9.10.1, Guava 33.6.0-jre, Log4j 2.26.0, modular Netty
+4.2.15.Final, JNA 5.19.1, and LWJGL 3.4.1. There is no `asm-debug-all`, LWJGL 2,
+or `netty-all` on the Cleanroom run classpath. `org.ow2.asm:asm-deprecated:7.1`
+remains because dependency insight identifies it as a direct dependency of
+Cleanroom 0.5.17-alpha, not a stale Forge transitive; MDG must not override that
+platform compatibility artifact without an upstream Cleanroom contract change.
 
 ### 2. Userdev metadata module
 
@@ -779,17 +825,18 @@ adapter, not defaults for every MCP platform.
 | Config cache | compile, reobf, prepare client, and prepare server reuse configuration cache |
 | IDEs | IntelliJ plus at least one generated Eclipse/VS Code launch uses Java 25 and the same classpath partition |
 
-The current support boundary is exactly the verified `0.5.17-alpha` release, so
-the minimum and latest supported versions are presently the same. Pin that
-version when the Cleanroom fixture becomes CI-reproducible; a separate scheduled
-job may probe later releases without silently widening the support claim.
+The reproducible fixture is pinned to the verified `0.5.17-alpha` baseline. The
+plugin itself does not restrict Cleanroom versions; later releases and snapshots
+remain selectable, with metadata schema and capability validation acting as the
+compatibility guard. A separate scheduled job may probe additional versions
+without changing the stable fixture.
 
 ## Open experiment
 
-Which additional Cleanroom releases are worth supporting under the current
-artifact schema? Do not widen the current `0.5.17-alpha` boundary until another
-release is validated independently; the 0.3.0-alpha Unimined sample is not
-sufficient evidence.
+Which additional Cleanroom releases are worth adding to the verified compatibility
+matrix under the current artifact schema? Accepting a version through the DSL does
+not claim that it has been independently validated; the `0.3.0-alpha` Unimined
+sample is not sufficient evidence for adding it to that matrix.
 
 ## Explicit non-goals
 

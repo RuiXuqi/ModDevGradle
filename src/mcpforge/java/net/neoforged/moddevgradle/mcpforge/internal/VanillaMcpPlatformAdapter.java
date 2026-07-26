@@ -1,7 +1,7 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.List;
-import net.neoforged.moddevgradle.internal.RunClasspathLayout;
+import net.neoforged.moddevgradle.internal.RunClasspathProfile;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.jetbrains.annotations.Nullable;
 
@@ -22,13 +22,15 @@ final class VanillaMcpPlatformAdapter implements McpPlatformAdapter {
                 versionCapabilities,
                 new ResolvedMcpPlatform.JavaProfile(
                         versionCapabilities.javaVersion(), versionCapabilities.javaVersion(), 0),
-                RunClasspathLayout.STANDARD,
+                RunClasspathProfile.modFolders(),
                 "1.12.2".equals(versionCapabilities.minecraftVersion())
                         ? ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION
                         : ResolvedMcpPlatform.NativeProfile.VANILLA_EXTRACTION,
                 ResolvedMcpPlatform.UserdevProfile.standard(),
                 new ResolvedMcpPlatform.StandardRunProfile(),
-                new ResolvedMcpPlatform.CompatibilityProfile(mcpMappings != null, false, false),
+                ResolvedMcpPlatform.PlatformBehavior.standard(
+                        ResolvedMcpPlatform.DependencyCoremodDiscovery.NONE),
+                new ResolvedMcpPlatform.CompatibilityProfile(mcpMappings != null, false),
                 repositories(versionCapabilities, mcpMappings),
                 mcpMappings);
     }

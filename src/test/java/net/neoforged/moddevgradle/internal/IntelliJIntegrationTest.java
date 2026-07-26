@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 class IntelliJIntegrationTest {
     @Test
-    void cleanroomRunUsesThePartitionedGradleTask() {
+    void isolatedClasspathRunUsesTheDelegatedGradleTask() {
         Project project = ProjectBuilder.builder().withName("fixture").build();
         project.getPlugins().apply(JavaPlugin.class);
         var run = project.getObjects().newInstance(
@@ -20,7 +20,7 @@ class IntelliJIntegrationTest {
                 project,
                 List.of());
 
-        Gradle configuration = IntelliJIntegration.createCleanroomGradleRunConfiguration(project, run);
+        Gradle configuration = IntelliJIntegration.createDelegatedGradleRunConfiguration(project, run);
 
         assertThat(configuration.getTaskNames()).containsExactly("runClient");
         assertThat(configuration.getProjectPath()).isEqualTo(project.getProjectDir().getAbsolutePath());

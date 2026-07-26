@@ -74,13 +74,13 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
     @Override
     public void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
             Iterable<RunModel> runs,
-            RunClasspathLayout layout,
+            RunClasspathProfile classpath,
             Provider<JavaLauncher> runtimeLauncher) {
         // Set up runs if running under buildship and in VS Code
         project.afterEvaluate(ignored -> {
             for (var run : runs) {
                 var prepareTask = prepareRunTasks.get(run).get();
-                addEclipseLaunchConfiguration(project, run, prepareTask, layout);
+                addEclipseLaunchConfiguration(project, run, prepareTask, classpath);
             }
         });
     }
@@ -111,7 +111,7 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
     private void addEclipseLaunchConfiguration(Project project,
             RunModel run,
             PrepareRun prepareTask,
-            RunClasspathLayout layout) {
+            RunClasspathProfile classpath) {
         if (!prepareTask.getEnabled()) {
             LOG.info("Not creating Eclipse run {} since its prepare task {} is disabled", run, prepareTask);
             return;
@@ -128,10 +128,9 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
         var launchConfigName = runIdeName;
         var eclipseProjectName = Objects.requireNonNullElse(eclipseModel.getProject().getName(), project.getName());
 
-        // Cleanroom must launch through the Gradle task so Eclipse cannot re-add the
-        // project's mod outputs to the system classpath. The Gradle task already owns
-        // tasksBefore, so do not create a second preparation launch group here.
-        if (layout.excludesModOutputs()) {
+        // Partitioned runs must delegate to Gradle so Eclipse cannot re-add mod outputs
+        // to the system classpath. The Gradle task already owns tasksBefore.
+        if (classpath.excludesModOutputs()) {
             var config = GradleLaunchConfig.builder(eclipseProjectName)
                     .tasks(InternalModelHelper.nameOfRun(run, "run", ""))
                     .build();
@@ -170,7 +169,7 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
         }
 
         // This is the actual main launch configuration that launches the game
-        var modFoldersProvider = getModFoldersProvider(project, run.getLoadedMods(), null, layout);
+        var modFoldersProvider = getModFoldersProvider(project, run.getLoadedMods(), null, classpath);
         var config = JavaApplicationLaunchConfig.builder(eclipseProjectName)
                 .vmArgs(
                         RunUtils.escapeJvmArg(RunUtils.getArgFileParameter(prepareTask.getVmArgsFile().get())),
@@ -185,13 +184,13 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
     protected static ModFoldersProvider getModFoldersProvider(Project project,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod) {
-        return getModFoldersProvider(project, modsProvider, testedMod, RunClasspathLayout.STANDARD);
+        return getModFoldersProvider(project, modsProvider, testedMod, RunClasspathProfile.modFolders());
     }
 
     protected static ModFoldersProvider getModFoldersProvider(Project project,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod,
-            RunClasspathLayout layout) {
+            RunClasspathProfile classpath) {
         var folders = RunUtils.buildModFolders(project, modsProvider, testedMod, (sourceSet, output) -> {
             output.from(RunUtils.findSourceSetProject(project, sourceSet).getProjectDir().toPath()
                     .resolve("bin")
@@ -200,7 +199,8 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
 
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(folders);
-        modFoldersProvider.getLayout().set(layout);
+        modFoldersProvider.getLayout().set(classpath.layout());
+        modFoldersProvider.getDiscoveryProperty().set(classpath.discoveryProperty());
         RunUtils.configureAdditionalRunPaths(project, modFoldersProvider);
         return modFoldersProvider;
     }

@@ -2,7 +2,7 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.List;
 import java.util.Objects;
-import net.neoforged.moddevgradle.internal.RunClasspathLayout;
+import net.neoforged.moddevgradle.internal.RunClasspathProfile;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.jetbrains.annotations.Nullable;
 
@@ -14,10 +14,11 @@ record ResolvedMcpPlatform(
         NeoFormRuntimeRequirement neoFormRuntimeRequirement,
         VersionCapabilitiesInternal versionCapabilities,
         JavaProfile javaProfile,
-        RunClasspathLayout runtimeLayout,
+        RunClasspathProfile runtimeClasspath,
         NativeProfile nativeProfile,
         UserdevProfile userdevProfile,
         RunProfile runProfile,
+        PlatformBehavior behavior,
         CompatibilityProfile compatibility,
         List<RequiredRepository> requiredRepositories,
         @Nullable String mcpMappings) {
@@ -29,10 +30,11 @@ record ResolvedMcpPlatform(
         Objects.requireNonNull(neoFormRuntimeRequirement, "neoFormRuntimeRequirement");
         Objects.requireNonNull(versionCapabilities, "versionCapabilities");
         Objects.requireNonNull(javaProfile, "javaProfile");
-        Objects.requireNonNull(runtimeLayout, "runtimeLayout");
+        Objects.requireNonNull(runtimeClasspath, "runtimeClasspath");
         Objects.requireNonNull(nativeProfile, "nativeProfile");
         Objects.requireNonNull(userdevProfile, "userdevProfile");
         Objects.requireNonNull(runProfile, "runProfile");
+        Objects.requireNonNull(behavior, "behavior");
         Objects.requireNonNull(compatibility, "compatibility");
         requiredRepositories = List.copyOf(requiredRepositories);
 
@@ -124,20 +126,20 @@ record ResolvedMcpPlatform(
     enum NativeProfile {
         VANILLA_EXTRACTION,
         LEGACY_LWJGL2_EXTRACTION,
-        CLEANROOM_LWJGL3_RUNTIME_CLASSPATH;
+        RUNTIME_CLASSPATH;
 
         boolean configuresLegacyLwjgl2Natives() {
             return this == LEGACY_LWJGL2_EXTRACTION;
         }
 
         boolean usesLegacyNativesExtraction() {
-            return this != CLEANROOM_LWJGL3_RUNTIME_CLASSPATH;
+            return this != RUNTIME_CLASSPATH;
         }
     }
 
     enum UserdevMetadataSource {
         STANDARD,
-        USERDEV_AND_INSTALLER
+        CLEANROOM_USERDEV_AND_INSTALLER
     }
 
     record UserdevProfile(
@@ -146,7 +148,7 @@ record ResolvedMcpPlatform(
             boolean suppliesRunEnvironment) {
         UserdevProfile {
             Objects.requireNonNull(metadataSource, "metadataSource");
-            if (metadataSource == UserdevMetadataSource.USERDEV_AND_INSTALLER) {
+            if (metadataSource == UserdevMetadataSource.CLEANROOM_USERDEV_AND_INSTALLER) {
                 if (specificationVersion == null || specificationVersion <= 0) {
                     throw new IllegalArgumentException("Userdev and installer metadata requires a positive spec version");
                 }
@@ -159,15 +161,15 @@ record ResolvedMcpPlatform(
             return new UserdevProfile(UserdevMetadataSource.STANDARD, null, false);
         }
 
-        static UserdevProfile userdevAndInstaller(int specificationVersion, boolean suppliesRunEnvironment) {
+        static UserdevProfile cleanroom(int specificationVersion, boolean suppliesRunEnvironment) {
             return new UserdevProfile(
-                    UserdevMetadataSource.USERDEV_AND_INSTALLER,
+                    UserdevMetadataSource.CLEANROOM_USERDEV_AND_INSTALLER,
                     specificationVersion,
                     suppliesRunEnvironment);
         }
 
-        boolean usesInstallerMetadata() {
-            return metadataSource == UserdevMetadataSource.USERDEV_AND_INSTALLER;
+        boolean usesCleanroomMetadata() {
+            return metadataSource == UserdevMetadataSource.CLEANROOM_USERDEV_AND_INSTALLER;
         }
     }
 
@@ -182,9 +184,63 @@ record ResolvedMcpPlatform(
         }
     }
 
+    record PlatformBehavior(
+            MixinProfile mixin,
+            DependencyCoremodDiscovery dependencyCoremods,
+            RunDiscoveryProfile runDiscovery) {
+        PlatformBehavior {
+            Objects.requireNonNull(mixin, "mixin");
+            Objects.requireNonNull(dependencyCoremods, "dependencyCoremods");
+            Objects.requireNonNull(runDiscovery, "runDiscovery");
+        }
+
+        static PlatformBehavior standard(DependencyCoremodDiscovery dependencyCoremods) {
+            return new PlatformBehavior(
+                    MixinProfile.standard(), dependencyCoremods, RunDiscoveryProfile.standard());
+        }
+    }
+
+    record MixinProfile(
+            boolean legacyAnnotationProcessorDependenciesEnabled,
+            RuntimeMappingFormat runtimeMappingFormat,
+            @Nullable String configSystemProperty) {
+        MixinProfile {
+            Objects.requireNonNull(runtimeMappingFormat, "runtimeMappingFormat");
+            if (configSystemProperty != null && configSystemProperty.isBlank()) {
+                throw new IllegalArgumentException("Mixin config system property must not be blank");
+            }
+        }
+
+        static MixinProfile standard() {
+            return new MixinProfile(true, RuntimeMappingFormat.SRG, null);
+        }
+    }
+
+    enum RuntimeMappingFormat {
+        SRG,
+        TSRG
+    }
+
+    enum DependencyCoremodDiscovery {
+        NONE,
+        MANIFEST_SCAN,
+        PLATFORM_NATIVE;
+
+        boolean enabled() {
+            return this != NONE;
+        }
+    }
+
+    record RunDiscoveryProfile(
+            boolean runtimeModsOnDiscoveryPath,
+            boolean mixinResourcesOnLaunchClasspath) {
+        static RunDiscoveryProfile standard() {
+            return new RunDiscoveryProfile(false, false);
+        }
+    }
+
     record CompatibilityProfile(
             boolean forgeGradle2CacheEnabled,
-            boolean coremodDiscoveryEnabled,
             boolean legacyForgeSplashWorkaroundEnabled) {}
 
     enum RequiredRepository {

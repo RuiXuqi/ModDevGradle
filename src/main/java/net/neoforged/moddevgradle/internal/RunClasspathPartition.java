@@ -10,7 +10,11 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** Immutable result of separating launch dependencies from discoverable mod outputs. */
-record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPath, String discoveryArgument) {
+record RunClasspathPartition(
+        List<Path> launchClasspath,
+        List<Path> discoveryPath,
+        String discoveryProperty,
+        String discoveryValue) {
 
     private static final Comparator<Path> PATH_ORDER = Comparator.comparing(Path::toString);
     RunClasspathPartition {
@@ -19,7 +23,7 @@ record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPat
     }
 
     static RunClasspathPartition create(
-            RunClasspathLayout layout,
+            RunClasspathProfile profile,
             Iterable<Path> runtimeClasspath,
             Map<String, ? extends Iterable<Path>> modFolders,
             Iterable<Path> additionalDiscoveryPaths,
@@ -42,7 +46,7 @@ record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPat
         var launchClasspath = new LinkedHashSet<Path>();
         runtimeClasspath.forEach(path -> {
             var normalizedPath = normalize(path);
-            var belongsOnDiscoveryPath = layout.excludesModOutputs()
+            var belongsOnDiscoveryPath = profile.excludesModOutputs()
                     && (discoveryPaths.contains(normalizedPath)
                             || normalizedAdditionalDiscoveryPaths.contains(normalizedPath));
             if (normalizedAdditionalLaunchPaths.contains(normalizedPath)) {
@@ -56,13 +60,13 @@ record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPat
         launchClasspath.addAll(normalizedAdditionalLaunchPaths);
         var sortedDiscoveryPaths = discoveryPaths.stream().sorted(PATH_ORDER).toList();
 
-        var discoveryValue = switch (layout) {
-            case STANDARD -> normalizedModFolders.entrySet().stream()
+        var discoveryValue = switch (profile.layout()) {
+            case MOD_FOLDERS -> normalizedModFolders.entrySet().stream()
                     .flatMap(entry -> entry.getValue().stream()
                             .map(path -> entry.getKey() + "%%" + path))
                     .reduce((left, right) -> left + File.pathSeparator + right)
                     .orElse("");
-            case CLEANROOM_EXTRA_PATH -> sortedDiscoveryPaths.stream()
+            case ISOLATED_MOD_PATH -> sortedDiscoveryPaths.stream()
                     .map(Path::toString)
                     .reduce((left, right) -> left + File.pathSeparator + right)
                     .orElse("");
@@ -71,7 +75,12 @@ record RunClasspathPartition(List<Path> launchClasspath, List<Path> discoveryPat
         return new RunClasspathPartition(
                 List.copyOf(launchClasspath),
                 sortedDiscoveryPaths,
-                "-D%s=%s".formatted(layout.discoveryProperty(), discoveryValue));
+                profile.discoveryProperty(),
+                discoveryValue);
+    }
+
+    String discoveryArgument() {
+        return "-D%s=%s".formatted(discoveryProperty, discoveryValue);
     }
 
     private static Path normalize(Path path) {

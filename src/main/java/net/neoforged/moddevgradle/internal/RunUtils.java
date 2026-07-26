@@ -212,16 +212,17 @@ final class RunUtils {
     }
 
     public static ModFoldersProvider getGradleModFoldersProvider(Project project, Provider<Set<ModModel>> modsProvider, Provider<ModModel> testedMod) {
-        return getGradleModFoldersProvider(project, modsProvider, testedMod, RunClasspathLayout.STANDARD);
+        return getGradleModFoldersProvider(project, modsProvider, testedMod, RunClasspathProfile.modFolders());
     }
 
     public static ModFoldersProvider getGradleModFoldersProvider(Project project,
             Provider<Set<ModModel>> modsProvider,
             Provider<ModModel> testedMod,
-            RunClasspathLayout layout) {
+            RunClasspathProfile classpath) {
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(getModFoldersForGradle(project, modsProvider, testedMod));
-        modFoldersProvider.getLayout().set(layout);
+        modFoldersProvider.getLayout().set(classpath.layout());
+        modFoldersProvider.getDiscoveryProperty().set(classpath.discoveryProperty());
         configureAdditionalRunPaths(project, modFoldersProvider);
         return modFoldersProvider;
     }
@@ -235,9 +236,9 @@ final class RunUtils {
     public static ModFoldersProvider getGradleModFoldersProvider(Project project,
             Provider<Set<ModModel>> modsProvider,
             Provider<ModModel> testedMod,
-            RunClasspathLayout layout,
+            RunClasspathProfile classpath,
             Provider<SourceSet> sourceSet) {
-        var modFoldersProvider = getGradleModFoldersProvider(project, modsProvider, testedMod, layout);
+        var modFoldersProvider = getGradleModFoldersProvider(project, modsProvider, testedMod, classpath);
         modFoldersProvider.getRuntimeClasspath().from(project.files(sourceSet.map(SourceSet::getRuntimeClasspath)));
         return modFoldersProvider;
     }
@@ -347,16 +348,8 @@ final class RunUtils {
 abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     @Inject
     public ModFoldersProvider() {
-        getLayout().convention(RunClasspathLayout.STANDARD);
-        var classesArgument = getModFolders().map(map -> map.entrySet().stream()
-                .<String>mapMulti((entry, output) -> {
-                    for (var directory : entry.getValue().getFolders()) {
-                        // Resources
-                        output.accept(entry.getKey() + "%%" + directory.getAbsolutePath());
-                    }
-                })
-                .collect(Collectors.joining(File.pathSeparator)));
-        getClassesArgument().set(classesArgument);
+        getLayout().convention(RunClasspathLayout.MOD_FOLDERS);
+        getDiscoveryProperty().convention("fml.modFolders");
     }
 
     @Nested
@@ -364,6 +357,9 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
 
     @Input
     abstract Property<RunClasspathLayout> getLayout();
+
+    @Input
+    abstract Property<String> getDiscoveryProperty();
 
     @InputFiles
     @PathSensitive(PathSensitivity.ABSOLUTE)
@@ -378,7 +374,15 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     abstract ConfigurableFileCollection getRuntimeClasspath();
 
     @Internal
-    abstract Property<String> getClassesArgument();
+    Provider<String> getClassesArgument() {
+        return getModFolderPaths().map(modFolders -> RunClasspathPartition.create(
+                        new RunClasspathProfile(getLayout().get(), getDiscoveryProperty().get()),
+                        List.of(),
+                        modFolders,
+                        List.of(),
+                        List.of())
+                .discoveryValue());
+    }
 
     @Internal
     Provider<Set<Path>> getFolderPaths() {
@@ -408,7 +412,11 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
                 .map(File::toPath)
                 .toList();
         return RunClasspathPartition.create(
-                getLayout().get(), runtimeClasspath, getModFolderPaths().get(), additionalDiscoveryPaths, additionalLaunchPaths);
+                new RunClasspathProfile(getLayout().get(), getDiscoveryProperty().get()),
+                runtimeClasspath,
+                getModFolderPaths().get(),
+                additionalDiscoveryPaths,
+                additionalLaunchPaths);
     }
 
     @Internal

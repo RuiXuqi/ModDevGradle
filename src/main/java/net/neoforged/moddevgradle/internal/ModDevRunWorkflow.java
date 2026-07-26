@@ -184,7 +184,7 @@ public class ModDevRunWorkflow {
                 branding,
                 artifactsWorkflow,
                 runs,
-                RunExecutionProfile.projectToolchain(RunClasspathLayout.STANDARD),
+                RunExecutionProfile.projectToolchain(RunClasspathProfile.modFolders()),
                 RunTemplateParameters.empty());
     }
 
@@ -289,7 +289,7 @@ public class ModDevRunWorkflow {
                 configureLegacyClasspath,
                 assetPropertiesFile,
                 versionCapabilities,
-                RunExecutionProfile.projectToolchain(RunClasspathLayout.STANDARD),
+                RunExecutionProfile.projectToolchain(RunClasspathProfile.modFolders()),
                 RunTemplateParameters.empty());
     }
 
@@ -308,7 +308,7 @@ public class ModDevRunWorkflow {
         var dependencyFactory = project.getDependencyFactory();
         var ideIntegration = IdeIntegration.of(project, branding);
         var runtimeLauncher = getRuntimeLauncher(project, executionProfile);
-        var layout = executionProfile.classpathLayout();
+        var classpath = executionProfile.classpath();
 
         // Create a configuration to resolve DevLaunch and DevLogin without leaking them to consumers
         var supplyDevLogin = project.provider(() -> runs.stream().anyMatch(model -> model.getDevLogin().get()));
@@ -331,13 +331,13 @@ public class ModDevRunWorkflow {
 
         Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks = new IdentityHashMap<>();
         runs.all(run -> {
-            if (!versionCapabilities.modLocatorRework() && layout == RunClasspathLayout.STANDARD) {
+            if (!versionCapabilities.modLocatorRework() && !classpath.excludesModOutputs()) {
                 // TODO: do this properly now that we have a flag in the version capabilities
                 // This will explicitly be replaced in RunUtils to make this work for IDEs
                 run.getEnvironment().put("MOD_CLASSES", RunUtils.getGradleModFoldersProvider(project, run.getLoadedMods(), null).getClassesArgument());
             }
             var modFoldersProvider = RunUtils.getGradleModFoldersProvider(
-                    project, run.getLoadedMods(), null, layout, run.getSourceSet());
+                    project, run.getLoadedMods(), null, classpath, run.getSourceSet());
             if (!templateParameters.isEmpty()) {
                 run.getEnvironment().putAll(getUserDevEnvironment(
                         project,
@@ -361,7 +361,7 @@ public class ModDevRunWorkflow {
                     runtimeLauncher);
             prepareRunTasks.put(run, prepareRunTask);
         });
-        ideIntegration.configureRuns(prepareRunTasks, runs, layout, runtimeLauncher);
+        ideIntegration.configureRuns(prepareRunTasks, runs, classpath, runtimeLauncher);
     }
 
     private static Provider<Map<String, String>> getUserDevEnvironment(
@@ -384,12 +384,7 @@ public class ModDevRunWorkflow {
             placeholders.put("{asset_index}", Objects.requireNonNull(assetProperties.assetIndex(), "asset_index"));
             placeholders.put("{assets_root}", Objects.requireNonNull(assetProperties.assetsRoot(), "assets_root"));
             placeholders.put("{natives}", run.getGameDirectory().get().dir("natives").getAsFile().getAbsolutePath());
-            if (templateParameters.srgToMcp() != null) {
-                placeholders.put("{mcp_to_srg}", templateParameters.srgToMcp().get());
-            }
-            if (templateParameters.mcpMappings() != null) {
-                placeholders.put("{mcp_mappings}", templateParameters.mcpMappings().get());
-            }
+            templateParameters.values().forEach((placeholder, value) -> placeholders.put(placeholder, value.get()));
 
             var environment = new LinkedHashMap<>(template.env());
             environment.replaceAll((key, value) -> {

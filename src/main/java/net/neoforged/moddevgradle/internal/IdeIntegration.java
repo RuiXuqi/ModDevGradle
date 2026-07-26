@@ -92,7 +92,7 @@ public sealed abstract class IdeIntegration permits IntelliJIntegration, Eclipse
 
     void configureRuns(Map<RunModel, TaskProvider<PrepareRun>> prepareRunTasks,
             Iterable<RunModel> runs,
-            RunClasspathLayout layout,
+            RunClasspathProfile classpath,
             Provider<JavaLauncher> runtimeLauncher) {}
 
     void configureTesting(Provider<Set<ModModel>> loadedMods,

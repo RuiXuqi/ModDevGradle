@@ -18,7 +18,7 @@ class RunExecutionProfileTest {
 
         var launcher = ModDevRunWorkflow.getRuntimeLauncher(
                 project,
-                new RunExecutionProfile(RunClasspathLayout.CLEANROOM_EXTRA_PATH, 25));
+                new RunExecutionProfile(RunClasspathProfile.isolated("test.discovery.path"), 25));
 
         assertThat(launcher.get().getMetadata().getLanguageVersion())
                 .isEqualTo(JavaLanguageVersion.of(25));
@@ -33,7 +33,7 @@ class RunExecutionProfileTest {
 
         var launcher = ModDevRunWorkflow.getRuntimeLauncher(
                 project,
-                RunExecutionProfile.projectToolchain(RunClasspathLayout.STANDARD));
+                RunExecutionProfile.projectToolchain(RunClasspathProfile.modFolders()));
 
         assertThat(launcher.get().getMetadata().getLanguageVersion())
                 .isEqualTo(JavaLanguageVersion.of(17));
