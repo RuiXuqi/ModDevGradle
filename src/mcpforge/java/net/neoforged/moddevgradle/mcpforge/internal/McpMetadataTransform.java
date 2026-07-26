@@ -1,13 +1,14 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import javax.inject.Inject;
 import org.gradle.api.Action;
 import org.gradle.api.artifacts.CacheableRule;
 import org.gradle.api.artifacts.ComponentMetadataContext;
+import org.gradle.api.artifacts.ComponentMetadataRule;
 import org.gradle.api.artifacts.DirectDependenciesMetadata;
-import org.gradle.api.artifacts.repositories.RepositoryResourceAccessor;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.attributes.java.TargetJvmVersion;
 import org.gradle.api.model.ObjectFactory;
@@ -19,16 +20,29 @@ import org.gradle.api.model.ObjectFactory;
  * Example for NeoForm:
  * https://maven.neoforged.net/releases/net/neoforged/neoform/1.21-20240613.152323/neoform-1.21-20240613.152323.module
  */
+// The mcp_config JSON arrives as a param (MetadataBootstrap): reading it here via RepositoryResourceAccessor would
+// re-download the zip whenever the 24h external-resource cache expires, even with the rule result itself cached.
 @CacheableRule
-public class McpMetadataTransform extends LegacyMetadataTransform {
+public class McpMetadataTransform implements ComponentMetadataRule {
+    private final ObjectFactory objects;
+    private final String expectedVersion;
+    private final String configJson;
+
     @Inject
-    public McpMetadataTransform(ObjectFactory objects, RepositoryResourceAccessor repositoryResourceAccessor) {
-        super(objects, repositoryResourceAccessor);
+    public McpMetadataTransform(ObjectFactory objects, String expectedVersion, String configJson) {
+        this.objects = objects;
+        this.expectedVersion = expectedVersion;
+        this.configJson = configJson;
     }
 
     @Override
     public void execute(ComponentMetadataContext context) {
-        executeWithConfig(context, createPath(context, "", "zip"), this::adaptWithConfig);
+        // The metadata was bootstrapped for the pinned MCP version only; leave other versions untouched.
+        if (!context.getDetails().getId().getVersion().equals(expectedVersion)) {
+            return;
+        }
+        adaptWithConfig(context, new Gson().fromJson(configJson, JsonObject.class));
+        LegacyMetadataTransform.disableImplicitVariants(context);
     }
 
     private void adaptWithConfig(ComponentMetadataContext context, JsonObject config) {

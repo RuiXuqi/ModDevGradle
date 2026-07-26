@@ -1,5 +1,6 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import javax.inject.Inject;
@@ -7,29 +8,39 @@ import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.gradle.api.Action;
 import org.gradle.api.artifacts.CacheableRule;
 import org.gradle.api.artifacts.ComponentMetadataContext;
+import org.gradle.api.artifacts.ComponentMetadataRule;
 import org.gradle.api.artifacts.DirectDependenciesMetadata;
 import org.gradle.api.artifacts.MutableVariantFilesMetadata;
-import org.gradle.api.artifacts.repositories.RepositoryResourceAccessor;
 import org.gradle.api.attributes.Bundling;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.model.ObjectFactory;
 
+/** Adds the classifier variants consumed by the shared MCP workflow to Forge's Maven module. */
+// Userdev metadata arrives as a param (MetadataBootstrap): reading it here via RepositoryResourceAccessor would
+// re-download the jar whenever the 24h external-resource cache expires, even with the rule result itself cached.
 @CacheableRule
-public class LegacyForgeMetadataTransform extends LegacyMetadataTransform {
+public class LegacyForgeMetadataTransform implements ComponentMetadataRule {
+    private final ObjectFactory objects;
+    private final String expectedVersion;
+    private final String userdevConfigJson;
+
     @Inject
-    public LegacyForgeMetadataTransform(ObjectFactory objects, RepositoryResourceAccessor repositoryResourceAccessor) {
-        super(objects, repositoryResourceAccessor);
+    public LegacyForgeMetadataTransform(ObjectFactory objects, String expectedVersion, String userdevConfigJson) {
+        this.objects = objects;
+        this.expectedVersion = expectedVersion;
+        this.userdevConfigJson = userdevConfigJson;
     }
 
     @Override
     public void execute(ComponentMetadataContext context) {
-        var versionCapabilities = VersionCapabilitiesInternal.ofForgeVersion(context.getDetails().getId().getVersion());
-        executeWithConfig(
-                context,
-                createPath(context, LegacyForgeArtifacts.userdevClassifier(versionCapabilities), "jar"),
-                this::adaptWithConfig);
+        // The metadata was bootstrapped for the pinned platform version only; leave other versions untouched.
+        if (!context.getDetails().getId().getVersion().equals(expectedVersion)) {
+            return;
+        }
+        adaptWithConfig(context, new Gson().fromJson(userdevConfigJson, JsonObject.class));
+        LegacyMetadataTransform.disableImplicitVariants(context);
     }
 
     private void adaptWithConfig(ComponentMetadataContext context, JsonObject config) {

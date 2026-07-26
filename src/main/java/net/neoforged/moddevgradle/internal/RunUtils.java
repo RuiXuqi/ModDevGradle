@@ -376,11 +376,11 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     @Internal
     Provider<String> getClassesArgument() {
         return getModFolderPaths().map(modFolders -> RunClasspathPartition.create(
-                        new RunClasspathProfile(getLayout().get(), getDiscoveryProperty().get()),
-                        List.of(),
-                        modFolders,
-                        List.of(),
-                        List.of())
+                new RunClasspathProfile(getLayout().get(), getDiscoveryProperty().get()),
+                List.of(),
+                modFolders,
+                List.of(),
+                List.of())
                 .discoveryValue());
     }
 

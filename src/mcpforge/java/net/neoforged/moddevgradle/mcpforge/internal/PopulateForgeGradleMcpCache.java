@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.zip.ZipFile;
@@ -29,7 +30,6 @@ import org.gradle.api.tasks.TaskAction;
  * property ForgeGradle-2's {@code GradleStartCommon} would have set resolves to a real file.
  */
 public abstract class PopulateForgeGradleMcpCache extends DefaultTask {
-
     /** Gradle dependency notation of the legacy MCP mapping zip, e.g. {@code de.oceanlabs.mcp:mcp_stable:39-1.12@zip}. */
     @Input
     public abstract Property<String> getMcpMappings();
@@ -102,7 +102,7 @@ public abstract class PopulateForgeGradleMcpCache extends DefaultTask {
     private static void extractCsvs(Path mappingsZip, Path targetDir) throws IOException {
         Files.createDirectories(targetDir);
         try (var zip = new ZipFile(mappingsZip.toFile())) {
-            for (String csv : new String[]{"methods.csv", "fields.csv", "params.csv"}) {
+            for (String csv : new String[] { "methods.csv", "fields.csv", "params.csv" }) {
                 var entry = zip.getEntry(csv);
                 if (entry == null) continue;
                 try (InputStream in = zip.getInputStream(entry)) {
@@ -144,7 +144,7 @@ public abstract class PopulateForgeGradleMcpCache extends DefaultTask {
         }
     }
 
-    /** Compose two maps: for each left→mid in {@code first}, emit left→(mid looked up in {@code second}). */
+    /** Compose two maps: for each left->mid in {@code first}, emit left->(mid looked up in {@code second}). */
     private static SrgMap compose(SrgMap first, SrgMap second) {
         var result = new SrgMap();
         for (var entry : first.entries()) {
@@ -160,16 +160,21 @@ public abstract class PopulateForgeGradleMcpCache extends DefaultTask {
         void put(String tag, String left, String right) {
             byLeft.put(left, new Entry(tag, left, right));
         }
+
         String get(String left) {
             var e = byLeft.get(left);
             return e != null ? e.right() : null;
         }
+
         SrgMap inverse() {
             var inv = new SrgMap();
             for (var e : byLeft.values()) inv.put(e.tag(), e.right(), e.left());
             return inv;
         }
-        java.util.Collection<Entry> entries() { return byLeft.values(); }
+
+        Collection<Entry> entries() {
+            return byLeft.values();
+        }
 
         private record Entry(String tag, String left, String right) {}
     }

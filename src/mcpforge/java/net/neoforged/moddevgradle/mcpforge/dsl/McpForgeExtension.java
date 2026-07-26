@@ -4,7 +4,6 @@ import javax.inject.Inject;
 import net.neoforged.moddevgradle.dsl.DataFileCollection;
 import net.neoforged.moddevgradle.dsl.ModDevExtension;
 import net.neoforged.moddevgradle.internal.ModDevArtifactsWorkflow;
-import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeModdingSettings;
 import net.neoforged.moddevgradle.mcpforge.internal.McpForgeModDevPlugin;
 import org.gradle.api.Action;
 import org.gradle.api.InvalidUserCodeException;

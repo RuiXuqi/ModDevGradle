@@ -2,7 +2,6 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.List;
 import java.util.Map;
-
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ExternalModuleDependency;
 import org.gradle.api.artifacts.ModuleDependency;

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -196,10 +197,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
-        extension.enable(settings -> {
-            settings.setCleanroomVersion(CLEANROOM_VERSION);
-            settings.setMcpMappings(MCP_MAPPINGS);
-        });
+        enableCleanroom();
         var assetProperties = project.file("build/moddev/minecraft_assets.properties").toPath();
         Files.createDirectories(assetProperties.getParent());
         Files.writeString(assetProperties, "asset_index=test\nassets_root=assets\n");
@@ -273,7 +271,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
-    void cleanroomProjectCoremodIsConfiguredOnTheSharedRunModel() {
+    void cleanroomProjectCoremodIsConfiguredOnTheSharedRunModel() throws IOException {
         project.getExtensions().getExtraProperties()
                 .set("coreModPluginPath", "cleanroomtest.CleanroomCorePlugin");
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
@@ -281,10 +279,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
-        extension.enable(settings -> {
-            settings.setCleanroomVersion(CLEANROOM_VERSION);
-            settings.setMcpMappings(MCP_MAPPINGS);
-        });
+        enableCleanroom();
         var run = extension.getRuns().create("server");
         run.server();
 
@@ -303,10 +298,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
-        extension.enable(settings -> {
-            settings.setCleanroomVersion(CLEANROOM_VERSION);
-            settings.setMcpMappings(MCP_MAPPINGS);
-        });
+        enableCleanroom();
         var run = extension.getRuns().create("server");
         run.server();
 
@@ -354,9 +346,10 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
-    void vanillaMcpPreservesFg2CacheAndNativeExtractionBehaviorWhenMappingsAreConfigured() {
+    void vanillaMcpPreservesFg2CacheAndNativeExtractionBehaviorWhenMappingsAreConfigured() throws IOException {
         var run = extension.getRuns().create("client");
         run.client();
+        writeMcpConfigFixture("1.20.1");
 
         extension.enable(settings -> {
             settings.setMcpVersion("1.20.1");
@@ -371,10 +364,145 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     private void enableForge1122() {
+        try {
+            writeForgeFixtureRepository();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         extension.enable(settings -> {
             settings.setForgeVersion(FORGE_VERSION);
             settings.setMcpMappings(MCP_MAPPINGS);
         });
+    }
+
+    private void enableCleanroom() throws IOException {
+        writeCleanroomFixtureRepository();
+        extension.enable(settings -> {
+            settings.setCleanroomVersion(CLEANROOM_VERSION);
+            settings.setMcpMappings(MCP_MAPPINGS);
+        });
+    }
+
+    /** Local stand-in for the Forge and MCP repositories so enabling never resolves against the network. */
+    private void writeForgeFixtureRepository() throws IOException {
+        var moduleDir = writeFixtureModule("net.minecraftforge", "forge", FORGE_VERSION);
+        writeJarEntry(moduleDir.resolve("forge-" + FORGE_VERSION + "-userdev3.jar"), "config.json", """
+                {
+                  "libraries": [],
+                  "runs": {
+                    "client": {
+                      "name": "client",
+                      "main": "net.minecraftforge.legacydev.MainClient",
+                      "env": {
+                        "MCP_TO_SRG": "{mcp_to_srg}",
+                        "MCP_MAPPINGS": "{mcp_mappings}",
+                        "FORGE_VERSION": "14.23.5.2860",
+                        "FORGE_GROUP": "net.minecraftforge",
+                        "assetIndex": "{asset_index}",
+                        "assetDirectory": "{assets_root}",
+                        "nativesDirectory": "{natives}"
+                      }
+                    },
+                    "server": {
+                      "name": "server",
+                      "main": "net.minecraftforge.legacydev.MainServer",
+                      "env": {
+                        "MCP_TO_SRG": "{mcp_to_srg}",
+                        "MCP_MAPPINGS": "{mcp_mappings}",
+                        "FORGE_VERSION": "14.23.5.2860",
+                        "FORGE_GROUP": "net.minecraftforge"
+                      }
+                    }
+                  }
+                }
+                """);
+        writeMcpConfigFixture("1.12.2");
+    }
+
+    /** Local stand-in for the Cleanroom and MCP repositories so enabling never resolves against the network. */
+    private void writeCleanroomFixtureRepository() throws IOException {
+        var moduleDir = writeFixtureModule("com.cleanroommc", "cleanroom", CLEANROOM_VERSION);
+        writeJarEntry(moduleDir.resolve("cleanroom-" + CLEANROOM_VERSION + "-userdev.jar"), "config.json", """
+                {
+                  "notchObf": true,
+                  "mcp": "de.oceanlabs.mcp:mcp_config:1.12.2-test@zip",
+                  "universal": "com.cleanroommc:cleanroom:%1$s:universal@jar",
+                  "sources": "com.cleanroommc:cleanroom:%1$s:sources@jar",
+                  "libraries": [],
+                  "spec": 2,
+                  "runs": {
+                    "client": {
+                      "name": "client",
+                      "main": "com.cleanroommc.boot.MainClient",
+                      "env": {
+                        "MCP_TO_SRG": "{mcp_to_srg}",
+                        "MCP_MAPPINGS": "{mcp_mappings}",
+                        "FORGE_VERSION": "14.23.5.2864",
+                        "FORGE_GROUP": "com.cleanroommc",
+                        "assetIndex": "{asset_index}",
+                        "assetDirectory": "{assets_root}",
+                        "nativesDirectory": "{natives}"
+                      }
+                    },
+                    "server": {
+                      "name": "server",
+                      "main": "com.cleanroommc.boot.MainServer",
+                      "env": {
+                        "MCP_TO_SRG": "{mcp_to_srg}",
+                        "MCP_MAPPINGS": "{mcp_mappings}",
+                        "FORGE_VERSION": "14.23.5.2864",
+                        "FORGE_GROUP": "com.cleanroommc"
+                      }
+                    }
+                  }
+                }
+                """.formatted(CLEANROOM_VERSION));
+        writeJarEntry(moduleDir.resolve("cleanroom-" + CLEANROOM_VERSION + "-installer.jar"), "version.json", """
+                {"libraries": [{"name": "example:runtime:1.0"}]}
+                """);
+        writeMcpConfigFixture("1.12.2-test");
+    }
+
+    private void writeMcpConfigFixture(String version) throws IOException {
+        var moduleDir = writeFixtureModule("de.oceanlabs.mcp", "mcp_config", version);
+        writeJarEntry(moduleDir.resolve("mcp_config-" + version + ".zip"), "config.json", """
+                {"java_target": 8, "functions": {}, "libraries": {"joined": []}}
+                """);
+    }
+
+    private Path writeFixtureModule(String group, String artifact, String version) throws IOException {
+        registerFixtureRepository();
+        var moduleDir = project.getProjectDir().toPath()
+                .resolve("fixture-repo/" + group.replace('.', '/') + "/" + artifact + "/" + version);
+        Files.createDirectories(moduleDir);
+        Files.writeString(moduleDir.resolve(artifact + "-" + version + ".pom"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>%s</groupId><artifactId>%s</artifactId><version>%s</version>
+                </project>
+                """.formatted(group, artifact, version));
+        return moduleDir;
+    }
+
+    private void registerFixtureRepository() {
+        if (project.getRepositories().findByName("Fixture") != null) {
+            return;
+        }
+        var repository = project.getRepositories().maven(maven -> {
+            maven.setName("Fixture");
+            maven.setUrl(project.getProjectDir().toPath().resolve("fixture-repo").toUri());
+        });
+        // First in the list so the bootstrap resolution never queries the remote repositories.
+        project.getRepositories().remove(repository);
+        project.getRepositories().add(0, repository);
+    }
+
+    private static void writeJarEntry(Path jar, String entryName, String content) throws IOException {
+        try (var output = new JarOutputStream(Files.newOutputStream(jar))) {
+            output.putNextEntry(new JarEntry(entryName));
+            output.write(content.getBytes(StandardCharsets.UTF_8));
+            output.closeEntry();
+        }
     }
 
     private String expectedNativeLibraryPath() {

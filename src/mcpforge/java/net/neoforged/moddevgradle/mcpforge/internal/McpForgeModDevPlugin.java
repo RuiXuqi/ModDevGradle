@@ -127,9 +127,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         }
 
         // Metadata transforms
-        project.getDependencies().getComponents().withModule("net.minecraftforge:forge", LegacyForgeMetadataTransform.class);
+        // The forge/mcp_config metadata transforms are registered per-version at enable time (see MetadataBootstrap).
         project.getDependencies().getComponents().withModule("net.minecraftforge:forge", LegacyForgeLibraryMetadataRule.class);
-        project.getDependencies().getComponents().withModule("de.oceanlabs.mcp:mcp_config", McpMetadataTransform.class);
         // Legacy Forge upgrades some deps (e.g. log4j2); relax the strict version requirements we can't otherwise fix.
         project.getDependencies().getComponents().withModule("net.neoforged:minecraft-dependencies", NonStrictDependencyTransform.class);
 
@@ -185,15 +184,11 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 settings.getMcpVersion(),
                 settings.getMcpMappings()));
         var versionCapabilities = profile.versionCapabilities();
-        if (profile.userdevProfile().usesCleanroomMetadata()) {
-            CleanroomUserdevSupport.configureMetadata(
-                    project,
-                    NativePlatform.current(),
-                    profile.userdevProfile().specificationVersion());
-        }
         validateNeoFormRuntimeSupport(project, profile.neoFormRuntimeRequirement());
         validateProjectJavaToolchain(project, profile.javaProfile());
+        // The metadata bootstrap below resolves the userdev/installer archives, so repositories must exist.
         configureRequiredRepositories(project, profile.requiredRepositories());
+        configureMetadataTransforms(project, profile);
         var automaticCoremods = createAutomaticCoremods(project, profile);
         FileCollection runtimeModClasspath = profile.behavior().runDiscovery().runtimeModsOnDiscoveryPath()
                 ? configureRuntimeModClasspath(project)
@@ -537,6 +532,39 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     private record PlatformSetup(
             ModdingDependencies dependencies,
             ArtifactNamingStrategy artifactNamingStrategy) {}
+
+    /** Registers the platform metadata rules with bootstrapped config JSONs (see {@link MetadataBootstrap}). */
+    private static void configureMetadataTransforms(Project project, ResolvedMcpPlatform profile) {
+        switch (profile.kind()) {
+            case NEOFORGE, FORGE -> {
+                var loaderArtifacts = (ResolvedMcpPlatform.LoaderArtifacts) profile.artifacts();
+                var platformNotation = loaderArtifacts.platformDependencyNotation();
+                var forgeModule = platformNotation.substring(0, platformNotation.lastIndexOf(':'));
+                var userdevConfigJson = MetadataBootstrap.readArtifactEntry(
+                        project, loaderArtifacts.userdevArtifactNotation(), "config.json");
+                project.getDependencies().getComponents().withModule(
+                        forgeModule,
+                        LegacyForgeMetadataTransform.class,
+                        configuration -> configuration.params(profile.loaderVersion(), userdevConfigJson));
+                registerMcpConfigTransform(project, profile.minecraftVersion());
+            }
+            case VANILLA_MCP -> registerMcpConfigTransform(project, profile.minecraftVersion());
+            case CLEANROOM -> CleanroomUserdevSupport.configureMetadata(
+                    project,
+                    NativePlatform.current(),
+                    (ResolvedMcpPlatform.LoaderArtifacts) profile.artifacts(),
+                    profile.userdevProfile().specificationVersion());
+        }
+    }
+
+    private static void registerMcpConfigTransform(Project project, String mcpConfigVersion) {
+        var configJson = MetadataBootstrap.readArtifactEntry(
+                project, "de.oceanlabs.mcp:mcp_config:" + mcpConfigVersion + "@zip", "config.json");
+        project.getDependencies().getComponents().withModule(
+                "de.oceanlabs.mcp:mcp_config",
+                McpMetadataTransform.class,
+                configuration -> configuration.params(mcpConfigVersion, configJson));
+    }
 
     private static void configureRequiredRepositories(
             Project project,

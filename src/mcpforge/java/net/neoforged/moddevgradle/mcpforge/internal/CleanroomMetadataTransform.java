@@ -2,11 +2,12 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import javax.inject.Inject;
 import org.gradle.api.Action;
+import org.gradle.api.artifacts.CacheableRule;
 import org.gradle.api.artifacts.ComponentMetadataContext;
 import org.gradle.api.artifacts.ComponentMetadataDetails;
+import org.gradle.api.artifacts.ComponentMetadataRule;
 import org.gradle.api.artifacts.DirectDependenciesMetadata;
 import org.gradle.api.artifacts.MutableVariantFilesMetadata;
-import org.gradle.api.artifacts.repositories.RepositoryResourceAccessor;
 import org.gradle.api.attributes.Bundling;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.DocsType;
@@ -15,40 +16,37 @@ import org.gradle.api.attributes.Usage;
 import org.gradle.api.model.ObjectFactory;
 
 /** Adds the classifier variants consumed by the shared MCP workflow to Cleanroom's Maven module. */
-// Deliberately not cacheable: Gradle 8.9 cannot restore this rule's repository-resource result from md-rule.bin.
-public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
+// Userdev/installer metadata arrives as params: reading it here via RepositoryResourceAccessor would re-download
+// the jars whenever the 24h external-resource cache expires, even with the rule result itself cached.
+@CacheableRule
+public final class CleanroomMetadataTransform implements ComponentMetadataRule {
     static final String CAPABILITY_GROUP = "net.neoforged";
     static final String NATIVES_CAPABILITY = "neoforge-dependencies-natives";
 
+    private final ObjectFactory objects;
     private final NativePlatform platform;
-    private final int expectedUserdevSpec;
+    private final String userdevConfigJson;
+    private final String installerVersionJson;
 
     @Inject
     public CleanroomMetadataTransform(
             ObjectFactory objects,
-            RepositoryResourceAccessor repositoryResourceAccessor,
             String operatingSystem,
             String architecture,
-            int expectedUserdevSpec) {
-        super(objects, repositoryResourceAccessor);
+            String userdevConfigJson,
+            String installerVersionJson) {
+        this.objects = objects;
         platform = NativePlatform.from(operatingSystem, architecture);
-        this.expectedUserdevSpec = expectedUserdevSpec;
+        this.userdevConfigJson = userdevConfigJson;
+        this.installerVersionJson = installerVersionJson;
     }
 
     @Override
     public void execute(ComponentMetadataContext context) {
-        var userdevPath = createPath(context, "userdev", "jar");
-        var installerPath = createPath(context, "installer", "jar");
-        var userdev = CleanroomMetadata.parseUserdev(readTextFromJar(userdevPath, "config.json"));
-        if (userdev.spec() != expectedUserdevSpec) {
-            throw new IllegalStateException("Cleanroom userdev spec " + userdev.spec()
-                    + " does not match the resolved platform profile spec " + expectedUserdevSpec);
-        }
-        var installer = CleanroomMetadata.parseInstaller(readTextFromJar(installerPath, "version.json"));
-        if (installer.libraries().isEmpty()) {
-            throw new IllegalStateException("Cleanroom installer contains no libraries: " + installerPath);
-        }
-        adaptWithMetadata(context, userdev, installer);
+        adaptWithMetadata(
+                context,
+                CleanroomMetadata.parseUserdev(userdevConfigJson),
+                CleanroomMetadata.parseInstaller(installerVersionJson));
     }
 
     private void adaptWithMetadata(
@@ -108,7 +106,7 @@ public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
             variant.withFiles(files -> files.addFile(sourcesJarName, sourcesJarName));
         });
 
-        disableImplicitVariants(context);
+        LegacyMetadataTransform.disableImplicitVariants(context);
     }
 
     private static void addLwjglDependency(
