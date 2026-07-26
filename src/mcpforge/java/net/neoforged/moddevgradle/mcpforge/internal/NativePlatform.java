@@ -2,6 +2,7 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.io.Serializable;
 import java.util.Locale;
+import java.util.Map;
 
 /** Normalized host platform used by Cleanroom's installer metadata selector. */
 record NativePlatform(OperatingSystem operatingSystem, Architecture architecture) implements Serializable {
@@ -20,13 +21,15 @@ record NativePlatform(OperatingSystem operatingSystem, Architecture architecture
     }
 
     enum Architecture {
-        X86_64(""),
-        ARM64("-arm64");
+        X86_64("", "64"),
+        ARM64("-arm64", "64");
 
         private final String classifierSuffix;
+        private final String launcherArch;
 
-        Architecture(String classifierSuffix) {
+        Architecture(String classifierSuffix, String launcherArch) {
             this.classifierSuffix = classifierSuffix;
+            this.launcherArch = launcherArch;
         }
     }
 
@@ -59,6 +62,11 @@ record NativePlatform(OperatingSystem operatingSystem, Architecture architecture
 
     String classifier() {
         return "natives-" + operatingSystem.classifierName + architecture.classifierSuffix;
+    }
+
+    String mappedNativeClassifier(Map<String, String> nativeClassifiers) {
+        var classifier = nativeClassifiers.get(operatingSystem.ruleName);
+        return classifier == null ? null : classifier.replace("${arch}", architecture.launcherArch);
     }
 
     boolean matches(CleanroomMetadata.OperatingSystem rule) {

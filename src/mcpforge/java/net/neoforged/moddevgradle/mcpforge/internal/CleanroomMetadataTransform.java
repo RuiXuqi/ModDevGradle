@@ -17,6 +17,9 @@ import org.gradle.api.model.ObjectFactory;
 /** Adds the classifier variants consumed by the shared MCP workflow to Cleanroom's Maven module. */
 // Deliberately not cacheable: Gradle 8.9 cannot restore this rule's repository-resource result from md-rule.bin.
 public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
+    static final String CAPABILITY_GROUP = "net.neoforged";
+    static final String NATIVES_CAPABILITY = "neoforge-dependencies-natives";
+
     private final NativePlatform platform;
     private final int expectedUserdevSpec;
 
@@ -84,6 +87,7 @@ public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
 
         addLibraryVariant(details, "modDevApiElements", Usage.JAVA_API, compileDependencies, id.getVersion(), false);
         addLibraryVariant(details, "modDevRuntimeElements", Usage.JAVA_RUNTIME, runtimeDependencies, id.getVersion(), true);
+        addNativeLibrariesVariant(details, runtimeSelection, id.getVersion());
 
         details.addVariant("universalJar", variant -> {
             variant.attributes(attributes -> {
@@ -127,6 +131,40 @@ public final class CleanroomMetadataTransform extends LegacyMetadataTransform {
         for (var nativeLibrary : selection.nativeLibraries()) {
             addLwjglDependency(dependencies, nativeLibrary, includeNatives);
         }
+    }
+
+    private void addNativeLibrariesVariant(
+            ComponentMetadataDetails details,
+            CleanroomRuntimeLibrarySelector.RuntimeSelection selection,
+            String version) {
+        details.addVariant("modDevNativeLibraries", variant -> {
+            variant.attributes(attributes -> {
+                attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.LIBRARY));
+                attributes.attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.class, Bundling.EXTERNAL));
+                attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.class, Usage.JAVA_RUNTIME));
+                attributes.attribute(
+                        LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                        objects.named(LibraryElements.class, LibraryElements.JAR));
+            });
+            variant.withCapabilities(capabilities -> {
+                capabilities.removeCapability(details.getId().getGroup(), details.getId().getName());
+                capabilities.addCapability(CAPABILITY_GROUP, NATIVES_CAPABILITY, version);
+            });
+            variant.withFiles(MutableVariantFilesMetadata::removeAllFiles);
+            variant.withDependencies(dependencies -> {
+                for (var nativeLibrary : selection.extractedNativeLibraries()) {
+                    dependencies.add(nativeLibrary.baseNotation(), dependency -> dependency.attributes(
+                            attributes -> {
+                                attributes.attribute(
+                                        Usage.USAGE_ATTRIBUTE,
+                                        objects.named(Usage.class, CleanroomNativeMetadataRule.NATIVE_USAGE));
+                                attributes.attribute(
+                                        CleanroomNativeMetadataRule.CLASSIFIER_ATTRIBUTE,
+                                        nativeLibrary.classifier());
+                            }));
+                }
+            });
+        });
     }
 
     private void addLibraryVariant(

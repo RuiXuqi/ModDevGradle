@@ -124,16 +124,29 @@ record ResolvedMcpPlatform(
     }
 
     enum NativeProfile {
-        VANILLA_EXTRACTION,
-        LEGACY_LWJGL2_EXTRACTION,
-        RUNTIME_CLASSPATH;
+        VANILLA_EXTRACTION(true, true),
+        LEGACY_LWJGL2_EXTRACTION(true, true),
+        RUNTIME_CLASSPATH(false, false),
+        RUNTIME_CLASSPATH_WITH_EXTRACTION(true, false);
+
+        private final boolean extractsNatives;
+        private final boolean usesVanillaNativeLibraries;
+
+        NativeProfile(boolean extractsNatives, boolean usesVanillaNativeLibraries) {
+            this.extractsNatives = extractsNatives;
+            this.usesVanillaNativeLibraries = usesVanillaNativeLibraries;
+        }
 
         boolean configuresLegacyLwjgl2Natives() {
             return this == LEGACY_LWJGL2_EXTRACTION;
         }
 
-        boolean usesLegacyNativesExtraction() {
-            return this != RUNTIME_CLASSPATH;
+        boolean usesNativeExtraction() {
+            return extractsNatives;
+        }
+
+        boolean usesVanillaNativeLibraries() {
+            return usesVanillaNativeLibraries;
         }
     }
 

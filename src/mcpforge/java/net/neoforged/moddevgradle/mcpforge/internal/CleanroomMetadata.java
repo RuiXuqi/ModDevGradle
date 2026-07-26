@@ -2,6 +2,7 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import com.google.gson.Gson;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.gradle.api.GradleException;
@@ -75,10 +76,15 @@ final class CleanroomMetadata {
         }
     }
 
-    record InstallerLibrary(String name, List<Rule> rules) {
+    record InstallerLibrary(String name, List<Rule> rules, Map<String, String> natives) {
+        InstallerLibrary(String name, List<Rule> rules) {
+            this(name, rules, Map.of());
+        }
+
         InstallerLibrary {
             Objects.requireNonNull(name, "name");
             rules = rules == null ? List.of() : List.copyOf(rules);
+            natives = natives == null ? Map.of() : Map.copyOf(natives);
         }
     }
 

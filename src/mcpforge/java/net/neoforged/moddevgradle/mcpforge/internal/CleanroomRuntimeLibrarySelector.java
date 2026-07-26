@@ -2,6 +2,7 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.gradle.api.GradleException;
@@ -74,7 +75,24 @@ final class CleanroomRuntimeLibrarySelector {
                 .map(candidate -> candidate.artifact().moduleNotation())
                 .forEach(normalLibraries::add);
 
-        return new RuntimeSelection(List.copyOf(normalLibraries), List.copyOf(nativeLibraries));
+        var extractedNativeLibraries = new LinkedHashSet<ExtractedNativeDependency>();
+        installerCandidates.stream()
+                .filter(candidate -> candidate.allowed(platform))
+                .filter(candidate -> CleanroomNativeMetadataRule.supports(candidate.artifact()))
+                .filter(candidate -> !isObsolete(candidate.artifact()))
+                .filter(candidate -> !(candidate.artifact().group().equals("com.cleanroommc")
+                        && candidate.artifact().name().equals("cleanroom")))
+                .map(candidate -> candidate.mappedNative(platform))
+                .filter(java.util.Objects::nonNull)
+                .map(artifact -> new ExtractedNativeDependency(
+                        withoutClassifier(artifact).moduleNotation(),
+                        artifact.classifier()))
+                .forEach(extractedNativeLibraries::add);
+
+        return new RuntimeSelection(
+                List.copyOf(normalLibraries),
+                List.copyOf(extractedNativeLibraries),
+                List.copyOf(nativeLibraries));
     }
 
     private static boolean isObsolete(CleanroomMetadata.Artifact artifact) {
@@ -83,7 +101,7 @@ final class CleanroomRuntimeLibrarySelector {
 
     static void excludeObsoleteTransitives(ModuleDependency dependency) {
         for (var module : OBSOLETE_MODULES) {
-            dependency.exclude(java.util.Map.of("group", module.group(), "module", module.name()));
+            dependency.exclude(Map.of("group", module.group(), "module", module.name()));
         }
     }
 
@@ -116,7 +134,10 @@ final class CleanroomRuntimeLibrarySelector {
     }
 
     private static InstallerCandidate parseLibrary(CleanroomMetadata.InstallerLibrary library) {
-        return new InstallerCandidate(CleanroomMetadata.artifact(library.name()), library.rules());
+        return new InstallerCandidate(
+                CleanroomMetadata.artifact(library.name()),
+                library.rules(),
+                library.natives());
     }
 
     private static ModuleKey moduleKey(CleanroomMetadata.Artifact artifact) {
@@ -132,10 +153,22 @@ final class CleanroomRuntimeLibrarySelector {
                 artifact.group(), artifact.name(), artifact.version(), null, artifact.extension());
     }
 
-    record RuntimeSelection(List<String> normalLibraries, List<NativeDependency> nativeLibraries) {
+    record RuntimeSelection(
+            List<String> normalLibraries,
+            List<ExtractedNativeDependency> extractedNativeLibraries,
+            List<NativeDependency> nativeLibraries) {
         RuntimeSelection {
             normalLibraries = List.copyOf(normalLibraries);
+            extractedNativeLibraries = List.copyOf(extractedNativeLibraries);
             nativeLibraries = List.copyOf(nativeLibraries);
+        }
+    }
+
+    record ExtractedNativeDependency(String baseNotation, String classifier) {
+        ExtractedNativeDependency {
+            if (classifier == null || classifier.isBlank()) {
+                throw new IllegalArgumentException("Extracted native classifier must not be blank");
+            }
         }
     }
 
@@ -156,7 +189,21 @@ final class CleanroomRuntimeLibrarySelector {
 
     private record InstallerCandidate(
             CleanroomMetadata.Artifact artifact,
-            List<CleanroomMetadata.Rule> rules) {
+            List<CleanroomMetadata.Rule> rules,
+            Map<String, String> natives) {
+        CleanroomMetadata.Artifact mappedNative(NativePlatform platform) {
+            var classifier = platform.mappedNativeClassifier(natives);
+            if (classifier == null) {
+                return null;
+            }
+            return new CleanroomMetadata.Artifact(
+                    artifact.group(),
+                    artifact.name(),
+                    artifact.version(),
+                    classifier,
+                    artifact.extension());
+        }
+
         boolean allowed(NativePlatform platform) {
             if (rules.isEmpty()) {
                 return true;

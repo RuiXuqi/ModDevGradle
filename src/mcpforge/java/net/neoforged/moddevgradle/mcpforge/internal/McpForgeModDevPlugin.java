@@ -885,6 +885,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         private final Provider<String> automaticCoremods;
         private final FileCollection runtimeModClasspath;
         private final ConfigurableFileCollection mixinEarlyRunClasspath;
+        private final @Nullable String extractedNativesDependency;
 
         McpHooks(
                 ResolvedMcpPlatform profile,
@@ -897,6 +898,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             this.automaticCoremods = automaticCoremods;
             this.runtimeModClasspath = runtimeModClasspath;
             this.mixinEarlyRunClasspath = mixinEarlyRunClasspath;
+            extractedNativesDependency = profile.nativeProfile() == ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH_WITH_EXTRACTION
+                    ? ((ResolvedMcpPlatform.LoaderArtifacts) profile.artifacts()).platformDependencyNotation()
+                    : null;
         }
 
         @Override
@@ -911,11 +915,26 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             if (nativeProfile.configuresLegacyLwjgl2Natives()) {
                 Lwjgl2Natives.configure(nativeLibraries, dependencyFactory, minecraftVersion);
             }
+            if (extractedNativesDependency != null) {
+                nativeLibraries.getDependencies().add(dependencyFactory.create(extractedNativesDependency)
+                        .capabilities(caps -> caps.requireCapability(
+                                CleanroomMetadataTransform.CAPABILITY_GROUP + ":" + CleanroomMetadataTransform.NATIVES_CAPABILITY)));
+            }
         }
 
         @Override
-        public boolean usesLegacyNativesExtraction(String minecraftVersion) {
-            return nativeProfile.usesLegacyNativesExtraction();
+        public boolean usesNativeExtraction(String minecraftVersion) {
+            return nativeProfile.usesNativeExtraction();
+        }
+
+        @Override
+        public boolean requiresExplicitNativeLibraryPath(String minecraftVersion) {
+            return extractedNativesDependency != null;
+        }
+
+        @Override
+        public boolean usesVanillaNativeLibraries(String minecraftVersion) {
+            return nativeProfile.usesVanillaNativeLibraries();
         }
 
         @Override

@@ -48,6 +48,30 @@ class CleanroomMetadataTest {
     }
 
     @Test
+    void parsesInstallerNativeClassifierMappings() {
+        var metadata = CleanroomMetadata.parseInstaller("""
+                {
+                  "libraries": [
+                    {
+                      "name": "com.mojang:text2speech:1.10.3",
+                      "natives": {
+                        "linux": "natives-linux",
+                        "windows": "natives-windows"
+                      }
+                    },
+                    {"name": "example:library:1"}
+                  ]
+                }
+                """);
+
+        assertThat(metadata.libraries().get(0).natives())
+                .containsExactlyInAnyOrderEntriesOf(java.util.Map.of(
+                        "linux", "natives-linux",
+                        "windows", "natives-windows"));
+        assertThat(metadata.libraries().get(1).natives()).isEmpty();
+    }
+
+    @Test
     void derivesClassifierFileNamesFromDeclaredCoordinates() {
         assertThat(CleanroomMetadata.artifact(
                 "com.cleanroommc:cleanroom:0.5.17-alpha:universal@jar")

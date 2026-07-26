@@ -70,7 +70,8 @@ class McpPlatformResolverTest {
         assertThat(profile.javaProfile()).isEqualTo(new ResolvedMcpPlatform.JavaProfile(25, 25, 25));
         assertThat(profile.runtimeClasspath())
                 .isEqualTo(RunClasspathProfile.isolated("crl.dev.extrapath"));
-        assertThat(profile.nativeProfile()).isEqualTo(ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH);
+        assertThat(profile.nativeProfile())
+                .isEqualTo(ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH_WITH_EXTRACTION);
         assertThat(profile.userdevProfile())
                 .isEqualTo(ResolvedMcpPlatform.UserdevProfile.cleanroom(2, true));
         assertThat(profile.runProfile()).isEqualTo(new ResolvedMcpPlatform.StandardRunProfile());

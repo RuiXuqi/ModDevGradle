@@ -466,6 +466,9 @@ public class ModDevRunWorkflow {
             legacyClasspathFile = null;
         }
 
+        var mcpToolchainHooks = McpToolchainHooks.get(project);
+        var usesLegacyNatives = versionCapabilities.legacyClasspath()
+                && mcpToolchainHooks.usesNativeExtraction(versionCapabilities.minecraftVersion());
         var nativeLibraries = configurations.create(InternalModelHelper.nameOfRun(run, "", "nativeLibraries"), spec -> {
             spec.setDescription("Contains native libraries that should be extracted for run " + run.getName() + ".");
             spec.setCanBeResolved(true);
@@ -475,20 +478,28 @@ public class ModDevRunWorkflow {
                 setNamedAttribute(project, attributes, MinecraftDistribution.ATTRIBUTE, MinecraftDistribution.CLIENT);
                 setNamedAttribute(project, attributes, Usage.USAGE_ATTRIBUTE, Usage.JAVA_RUNTIME);
             });
-            if (versionCapabilities.legacyClasspath()
-                    && McpToolchainHooks.get(project).usesLegacyNativesExtraction(versionCapabilities.minecraftVersion())) {
-                spec.getDependencies().add(project.getDependencyFactory()
-                        .create("net.neoforged:minecraft-dependencies:" + versionCapabilities.minecraftVersion())
-                        .capabilities(caps -> caps.requireCapability("net.neoforged:minecraft-dependencies-natives")));
-                McpToolchainHooks.get(project).configureNativeLibraries(spec, project.getDependencyFactory(), versionCapabilities.minecraftVersion());
+            if (usesLegacyNatives) {
+                if (mcpToolchainHooks.usesVanillaNativeLibraries(versionCapabilities.minecraftVersion())) {
+                    spec.getDependencies().add(project.getDependencyFactory()
+                            .create("net.neoforged:minecraft-dependencies:" + versionCapabilities.minecraftVersion())
+                            .capabilities(caps -> caps.requireCapability("net.neoforged:minecraft-dependencies-natives")));
+                }
+                mcpToolchainHooks.configureNativeLibraries(spec, project.getDependencyFactory(), versionCapabilities.minecraftVersion());
             }
         });
         var nativesDirectory = run.getGameDirectory().map(dir -> dir.dir("natives"));
+        if (usesLegacyNatives && mcpToolchainHooks.requiresExplicitNativeLibraryPath(versionCapabilities.minecraftVersion())) {
+            var inheritedNativeLibraryPath = System.getProperty("java.library.path");
+            var nativeLibraryPath = nativesDirectory.map(directory -> inheritedNativeLibraryPath == null
+                            || inheritedNativeLibraryPath.isBlank()
+                    ? directory.getAsFile().getAbsolutePath()
+                    : directory.getAsFile().getAbsolutePath() + File.pathSeparator + inheritedNativeLibraryPath);
+            run.getSystemProperties().putAll(run.getType().zip(nativeLibraryPath, (runType, path) ->
+                    isClientRunType(runType) ? Map.of("java.library.path", path) : Map.of()));
+        }
         var extractNativesTask = tasks.register(InternalModelHelper.nameOfRun(run, "extract", "natives"), ExtractNatives.class, task -> {
             task.setGroup(branding.internalTaskGroup());
             task.setDescription("Extracts native libraries for the " + run.getName() + " Minecraft run.");
-            var usesLegacyNatives = McpToolchainHooks.get(project)
-                    .usesLegacyNativesExtraction(versionCapabilities.minecraftVersion());
             task.getEnabledForRun().set(type.map(runType -> usesLegacyNatives && isClientRunType(runType)));
             task.onlyIf(ignored -> task.getEnabledForRun().get());
             task.getNativeLibraries().from(nativeLibraries);

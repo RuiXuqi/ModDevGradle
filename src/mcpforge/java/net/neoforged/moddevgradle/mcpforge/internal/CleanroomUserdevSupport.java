@@ -21,6 +21,11 @@ final class CleanroomUserdevSupport {
                     CleanroomLwjglMetadataRule.class,
                     configuration -> configuration.params(platform.classifier()));
         }
+        for (var module : CleanroomNativeMetadataRule.MODULES) {
+            project.getDependencies().getComponents().withModule(
+                    module,
+                    CleanroomNativeMetadataRule.class);
+        }
     }
 
     static void configureLoaderDependency(ModuleDependency dependency) {

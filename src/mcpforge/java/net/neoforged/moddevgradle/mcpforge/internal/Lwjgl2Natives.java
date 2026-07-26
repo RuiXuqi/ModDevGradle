@@ -1,6 +1,8 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.List;
+import java.util.Map;
+
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ExternalModuleDependency;
 import org.gradle.api.artifacts.ModuleDependency;
@@ -56,11 +58,11 @@ final class Lwjgl2Natives {
     private static void replaceMojangLwjgl2Dependencies(Configuration configuration) {
         configuration.getDependencies().configureEach(dependency -> {
             if (dependency instanceof ModuleDependency moduleDependency) {
-                moduleDependency.exclude(java.util.Map.of("group", "org.lwjgl.lwjgl", "module", "lwjgl"));
-                moduleDependency.exclude(java.util.Map.of("group", "org.lwjgl.lwjgl", "module", "lwjgl_util"));
-                moduleDependency.exclude(java.util.Map.of("group", "org.lwjgl.lwjgl", "module", "lwjgl-platform"));
-                moduleDependency.exclude(java.util.Map.of("group", "ca.weblite", "module", "java-objc-bridge"));
-                moduleDependency.exclude(java.util.Map.of("group", "com.mojang", "module", "text2speech"));
+                moduleDependency.exclude(Map.of("group", "org.lwjgl.lwjgl", "module", "lwjgl"));
+                moduleDependency.exclude(Map.of("group", "org.lwjgl.lwjgl", "module", "lwjgl_util"));
+                moduleDependency.exclude(Map.of("group", "org.lwjgl.lwjgl", "module", "lwjgl-platform"));
+                moduleDependency.exclude(Map.of("group", "ca.weblite", "module", "java-objc-bridge"));
+                moduleDependency.exclude(Map.of("group", "com.mojang", "module", "text2speech"));
             }
         });
     }

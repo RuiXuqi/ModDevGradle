@@ -41,6 +41,22 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                     maven { url = uri('{0}') }
                 }
 
+                configurations {
+                    plainTextToSpeech {
+                        canBeConsumed = false
+                        canBeResolved = true
+                        attributes {
+                            attribute(
+                                org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
+                                objects.named(org.gradle.api.attributes.Usage, org.gradle.api.attributes.Usage.JAVA_RUNTIME))
+                        }
+                    }
+                }
+
+                dependencies {
+                    plainTextToSpeech 'com.mojang:text2speech:1.10.3'
+                }
+
                 java {
                     toolchain.languageVersion = JavaLanguageVersion.of(25)
                 }
@@ -52,6 +68,11 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                         cleanroomVersion = '0.0.0-test'
                         mcpMappings = 'de.oceanlabs.mcp:mcp_config:1.12.2-test@zip'
                     }
+                    runs {
+                        client {
+                            client()
+                        }
+                    }
                 }
 
                 tasks.register('verifyCleanroomMetadata') {
@@ -60,16 +81,22 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                         def sources = configurations.neoFormRuntimeDependenciesNeoForgeSources.resolve()*.name
                         def compile = configurations.neoFormRuntimeDependenciesCompileClasspath.resolve()*.name
                         def runtime = configurations.neoFormRuntimeDependenciesRuntimeClasspath.resolve()*.name
+                        def natives = configurations.clientNativeLibraries.resolve()*.name
+                        def directTextToSpeech = configurations.plainTextToSpeech.resolve()*.name
                         assert bundle.contains('cleanroom-0.0.0-test-userdev.jar')
                         assert sources == ['cleanroom-0.0.0-test-sources.jar']
                         assert compile.contains('lwjglx-1.0.0.jar')
                         assert compile.contains('lwjgl-3.4.1-unsafe.jar')
                         assert compile.contains('lwjgl-glfw-3.4.1.jar')
+                        assert compile.contains('text2speech-1.10.3.jar')
+                        assert compile.findAll { it.startsWith('text2speech-1.10.3-natives-') }.empty
                         assert !compile.contains('lwjgl-3.4.1.jar')
                         assert compile.findAll { it.contains('natives-') }.empty
                         assert runtime.contains('cleanroom-0.0.0-test-universal.jar')
                         assert runtime.contains('lwjgl-3.4.1-unsafe.jar')
                         assert runtime.contains('lwjgl-glfw-3.4.1.jar')
+                        assert runtime.contains('text2speech-1.10.3.jar')
+                        assert runtime.findAll { it.startsWith('text2speech-1.10.3-natives-') }.empty
                         assert runtime.contains('installer-flat-1.0.jar')
                         assert !runtime.contains('lwjgl-2.8.3.jar')
                         assert !runtime.contains('lwjgl-3.4.1.jar')
@@ -79,6 +106,8 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                         ].toSet()
                         assert !runtime.contains('cleanroom-0.0.0-test.jar')
                         assert !runtime.contains('lwjglx-1.0.0.jar')
+                        assert natives == ['text2speech-1.10.3-{1}.jar']
+                        assert directTextToSpeech == ['text2speech-1.10.3.jar']
                     }
                 }
                 """, repository, nativeClassifier);
@@ -86,10 +115,11 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
         var result = GradleRunner.create()
                 .withPluginClasspath()
                 .withProjectDir(testProjectDir)
-                .withArguments("verifyCleanroomMetadata")
+                .withArguments("verifyCleanroomMetadata", "extractClientNatives")
                 .build();
 
         assertThat(result.getOutput()).contains("BUILD SUCCESSFUL");
+        assertThat(testProjectDir.toPath().resolve("run/natives/SAPIWrapper.dll")).hasContent("native");
     }
 
     @Test
@@ -167,6 +197,15 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                 {"libraries": [
                   {"name": "example:runtime:1.0"},
                   {"name": "example:installer-flat:1.0"},
+                  {"name": "com.mojang:text2speech:1.10.3"},
+                  {
+                    "name": "com.mojang:text2speech:1.10.3",
+                    "natives": {
+                      "windows": "natives-windows",
+                      "linux": "natives-linux",
+                      "osx": "natives-macos"
+                    }
+                  },
                   {"name": "org.lwjgl:lwjgl:3.4.1-unsafe"},
                   {"name": "org.lwjgl:lwjgl-glfw:3.4.1"},
                   %s
@@ -174,6 +213,10 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                 """.formatted(String.join(",\n", nativeLibraries)));
 
         writeSimpleModule(repository, "example", "runtime", "1.0");
+        writeSimpleModule(repository, "com.mojang", "text2speech", "1.10.3");
+        writeClassifierJar(repository, "com.mojang", "text2speech", "1.10.3", "natives-windows");
+        writeClassifierJar(repository, "com.mojang", "text2speech", "1.10.3", "natives-linux");
+        writeClassifierJar(repository, "com.mojang", "text2speech", "1.10.3", "natives-macos");
         writeModuleWithDependency(
                 repository,
                 "example",
@@ -238,6 +281,19 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                 </project>
                 """.formatted(group, name, version));
         writeJar(moduleDir.resolve(name + "-" + version + ".jar"));
+    }
+
+    private void writeClassifierJar(
+            Path repository,
+            String group,
+            String name,
+            String version,
+            String classifier) throws IOException {
+        var moduleDir = repository.resolve(group.replace('.', '/') + "/" + name + "/" + version);
+        writeJar(
+                moduleDir.resolve(name + "-" + version + "-" + classifier + ".jar"),
+                "SAPIWrapper.dll",
+                "native");
     }
 
     private void writeModuleWithDependency(

@@ -27,8 +27,18 @@ public interface McpToolchainHooks {
     default void configureNativeLibraries(Configuration nativeLibraries, DependencyFactory dependencyFactory, String minecraftVersion) {}
 
     /** Returns whether client natives should use the legacy extraction configuration. */
-    default boolean usesLegacyNativesExtraction(String minecraftVersion) {
+    default boolean usesNativeExtraction(String minecraftVersion) {
         return true;
+    }
+
+    /** Returns whether the launcher does not consume the native-directory environment contract itself. */
+    default boolean requiresExplicitNativeLibraryPath(String minecraftVersion) {
+        return false;
+    }
+
+    /** Returns whether the extraction configuration should include vanilla's native-library capability. */
+    default boolean usesVanillaNativeLibraries(String minecraftVersion) {
+        return usesNativeExtraction(minecraftVersion);
     }
 
     /**

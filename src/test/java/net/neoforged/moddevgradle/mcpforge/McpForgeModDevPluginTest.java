@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -103,8 +104,10 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                 .containsEntry(
                         "mixin.env.refMapRemappingFile",
                         project.file("build/moddev/artifacts/intermediateToNamed.srg").getAbsolutePath());
+        assertThat(run.getSystemProperties().get()).doesNotContainKey("java.library.path");
         assertThat(run.getEnvironment().get())
-                .containsEntry("MCP_TO_SRG", project.file("build/moddev/artifacts/intermediateToNamed.srg").getAbsolutePath());
+                .containsEntry("MCP_TO_SRG", project.file("build/moddev/artifacts/intermediateToNamed.srg").getAbsolutePath())
+                .containsEntry("nativesDirectory", project.file("run/natives").getAbsolutePath());
     }
 
     @Test
@@ -143,13 +146,17 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         var extractNatives = project.getTasks().named("extractClientNatives", ExtractNatives.class);
         assertThat(project.getRepositories().findByName("MinecraftMachina Apple Silicon LWJGL2")).isNotNull();
-        assertThat(McpToolchainHooks.get(project).usesLegacyNativesExtraction("1.12.2")).isTrue();
+        assertThat(McpToolchainHooks.get(project).usesNativeExtraction("1.12.2")).isTrue();
+        assertThat(McpToolchainHooks.get(project).usesVanillaNativeLibraries("1.12.2")).isTrue();
         assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isTrue();
         assertThat(project.getTasks().named("prepareClientRun").get().getDependsOn())
                 .contains(extractNatives);
         assertThat(extractNatives.get().getEnabledForRun().get()).isTrue();
         assertThat(extractNatives.get().getNativeLibraries().getFrom())
                 .contains(project.getConfigurations().getByName("clientNativeLibraries"));
+        assertThat(project.getConfigurations().getByName("clientNativeLibraries").getDependencies())
+                .anyMatch(dependency -> dependency.getGroup().equals("net.neoforged")
+                        && dependency.getName().equals("minecraft-dependencies"));
     }
 
     @Test
@@ -216,6 +223,8 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                 .containsEntry(
                         "mixin.env.refMapRemappingFile",
                         project.file("build/moddev/artifacts/intermediateToNamed.tsrg").getAbsolutePath());
+        assertThat(run.getSystemProperties().get())
+                .containsEntry("java.library.path", expectedNativeLibraryPath());
         assertThat(project.getRepositories().findByName("MinecraftMachina Apple Silicon LWJGL2")).isNull();
         assertThat(project.getRepositories().findByName("MavenRepo")).isNotNull();
         assertThat(project.getRepositories().findByName("Cleanroom Releases")).isNotNull();
@@ -224,11 +233,17 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(repositoryNames.indexOf("MavenRepo"))
                 .isLessThan(repositoryNames.indexOf("Mojang Minecraft Libraries"));
         assertThat(McpToolchainHooks.get(project).usesLegacyAppleLwjgl2("1.12.2")).isFalse();
-        assertThat(McpToolchainHooks.get(project).usesLegacyNativesExtraction("1.12.2")).isFalse();
+        assertThat(McpToolchainHooks.get(project).usesNativeExtraction("1.12.2")).isTrue();
+        assertThat(McpToolchainHooks.get(project).usesVanillaNativeLibraries("1.12.2")).isFalse();
         assertThat(McpToolchainHooks.get(project).needsLegacyForgeSplashDisabled("1.12.2")).isFalse();
         assertThat(project.getTasks().named("extractClientNatives", ExtractNatives.class)
                 .get().getEnabledForRun().get())
-                        .isFalse();
+                        .isTrue();
+        assertThat(project.getConfigurations().getByName("clientNativeLibraries").getDependencies())
+                .anyMatch(dependency -> dependency.getGroup().equals("com.cleanroommc")
+                        && dependency.getName().equals("cleanroom"))
+                .noneMatch(dependency -> dependency.getGroup().equals("net.neoforged")
+                        && dependency.getName().equals("minecraft-dependencies"));
         assertThat(project.getTasks().named("runClient", RunGameTask.class)
                 .get().getJavaLauncher().get().getMetadata().getLanguageVersion())
                         .isEqualTo(JavaLanguageVersion.of(25));
@@ -329,13 +344,20 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
-    void vanillaMcpPreservesExistingFg2CacheBehaviorWhenMappingsAreConfigured() {
+    void vanillaMcpPreservesFg2CacheAndNativeExtractionBehaviorWhenMappingsAreConfigured() {
+        var run = extension.getRuns().create("client");
+        run.client();
+
         extension.enable(settings -> {
             settings.setMcpVersion("1.20.1");
             settings.setMcpMappings(MCP_MAPPINGS);
         });
 
         assertThat(project.getTasks().findByName("populateForgeGradleMcpCache")).isNotNull();
+        assertThat(run.getSystemProperties().get()).doesNotContainKey("java.library.path");
+        assertThat(project.getTasks().named("extractClientNatives", ExtractNatives.class)
+                .get().getEnabledForRun().get())
+                        .isTrue();
     }
 
     private void enableForge1122() {
@@ -343,6 +365,12 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
             settings.setForgeVersion(FORGE_VERSION);
             settings.setMcpMappings(MCP_MAPPINGS);
         });
+    }
+
+    private String expectedNativeLibraryPath() {
+        return project.file("run/natives").getAbsolutePath()
+                + File.pathSeparator
+                + System.getProperty("java.library.path");
     }
 
     private Path createCoremodJar(String coremodClass) throws IOException {

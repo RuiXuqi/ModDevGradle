@@ -39,7 +39,7 @@ final class Cleanroom1122PlatformAdapter implements McpPlatformAdapter {
                 versionCapabilities,
                 new ResolvedMcpPlatform.JavaProfile(25, 25, 25),
                 RunClasspathProfile.isolated("crl.dev.extrapath"),
-                ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH,
+                ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH_WITH_EXTRACTION,
                 ResolvedMcpPlatform.UserdevProfile.cleanroom(2, true),
                 new ResolvedMcpPlatform.StandardRunProfile(),
                 new ResolvedMcpPlatform.PlatformBehavior(

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -89,6 +90,136 @@ class CleanroomRuntimeLibrarySelectorTest {
     }
 
     @Test
+    void selectsMappedTextToSpeechNativeForExtraction() {
+        var userdev = emptyUserdev();
+        var textToSpeechRules = List.of(
+                new CleanroomMetadata.Rule("allow", null),
+                new CleanroomMetadata.Rule(
+                        "disallow",
+                        new CleanroomMetadata.OperatingSystem("osx-arm64")));
+        var installer = new CleanroomMetadata.Installer(List.of(
+                new CleanroomMetadata.InstallerLibrary(
+                        "com.mojang:text2speech:1.10.3",
+                        textToSpeechRules),
+                new CleanroomMetadata.InstallerLibrary(
+                        "com.mojang:text2speech:1.10.3",
+                        textToSpeechRules,
+                        Map.of(
+                                "linux", "natives-linux",
+                                "windows", "natives-windows"))));
+
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+                userdev,
+                installer,
+                NativePlatform.from("Windows 11", "amd64"));
+
+        assertThat(selection.normalLibraries())
+                .containsExactly("com.mojang:text2speech:1.10.3");
+        assertThat(selection.extractedNativeLibraries())
+                .containsExactly(new CleanroomRuntimeLibrarySelector.ExtractedNativeDependency(
+                        "com.mojang:text2speech:1.10.3",
+                        "natives-windows"));
+        assertThat(selection.nativeLibraries()).isEmpty();
+    }
+
+    @Test
+    void expandsArchitecturePlaceholderInMappedNativeClassifier() {
+        var userdev = emptyUserdev();
+        var installer = new CleanroomMetadata.Installer(List.of(
+                new CleanroomMetadata.InstallerLibrary(
+                        "com.mojang:text2speech:1",
+                        List.of(),
+                        Map.of("windows", "natives-windows-${arch}"))));
+
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+                userdev,
+                installer,
+                NativePlatform.from("Windows", "amd64"));
+
+        assertThat(selection.extractedNativeLibraries())
+                .containsExactly(new CleanroomRuntimeLibrarySelector.ExtractedNativeDependency(
+                        "com.mojang:text2speech:1",
+                        "natives-windows-64"));
+    }
+
+    @Test
+    void omitsExtractedNativeWhenThePlatformHasNoMapping() {
+        var userdev = emptyUserdev();
+        var installer = new CleanroomMetadata.Installer(List.of(
+                new CleanroomMetadata.InstallerLibrary(
+                        "com.mojang:text2speech:1.10.3",
+                        List.of(),
+                        Map.of("windows", "natives-windows"))));
+
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+                userdev,
+                installer,
+                NativePlatform.from("Linux", "amd64"));
+
+        assertThat(selection.normalLibraries()).containsExactly("com.mojang:text2speech:1.10.3");
+        assertThat(selection.extractedNativeLibraries()).isEmpty();
+    }
+
+    @Test
+    void appliesRulesBeforeSelectingExtractedNative() {
+        var userdev = emptyUserdev();
+        var installer = new CleanroomMetadata.Installer(List.of(
+                new CleanroomMetadata.InstallerLibrary(
+                        "com.mojang:text2speech:1.10.3",
+                        List.of(new CleanroomMetadata.Rule(
+                                "allow",
+                                new CleanroomMetadata.OperatingSystem("windows"))),
+                        Map.of(
+                                "windows", "natives-windows",
+                                "linux", "natives-linux"))));
+
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+                userdev,
+                installer,
+                NativePlatform.from("Linux", "amd64"));
+
+        assertThat(selection.normalLibraries()).isEmpty();
+        assertThat(selection.extractedNativeLibraries()).isEmpty();
+    }
+
+    @Test
+    void ignoresObjcBridgeNativeMapping() {
+        var userdev = emptyUserdev();
+        var installer = new CleanroomMetadata.Installer(List.of(
+                new CleanroomMetadata.InstallerLibrary(
+                        "ca.weblite:java-objc-bridge:1.0.0",
+                        List.of(),
+                        Map.of("osx", "natives-osx"))));
+
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+                userdev,
+                installer,
+                NativePlatform.from("Mac OS X", "amd64"));
+
+        assertThat(selection.normalLibraries()).containsExactly("ca.weblite:java-objc-bridge:1.0.0");
+        assertThat(selection.extractedNativeLibraries()).isEmpty();
+    }
+
+    @Test
+    void selectsMacosNativeClassifierWithoutNormalizingInstallerValue() {
+        var installer = new CleanroomMetadata.Installer(List.of(
+                new CleanroomMetadata.InstallerLibrary(
+                        "com.mojang:text2speech:1.10.3",
+                        List.of(),
+                        Map.of("osx", "natives-macos"))));
+
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+                emptyUserdev(),
+                installer,
+                NativePlatform.from("Mac OS X", "x86_64"));
+
+        assertThat(selection.extractedNativeLibraries())
+                .containsExactly(new CleanroomRuntimeLibrarySelector.ExtractedNativeDependency(
+                        "com.mojang:text2speech:1.10.3",
+                        "natives-macos"));
+    }
+
+    @Test
     void failsWhenInstallerHasNoNativeForTheSelectedArchitecture() {
         var userdev = new CleanroomMetadata.Userdev(
                 true,
@@ -162,6 +293,17 @@ class CleanroomRuntimeLibrarySelectorTest {
 
     private static CleanroomMetadata.InstallerLibrary library(String notation) {
         return new CleanroomMetadata.InstallerLibrary(notation, List.of());
+    }
+
+    private static CleanroomMetadata.Userdev emptyUserdev() {
+        return new CleanroomMetadata.Userdev(
+                true,
+                "example:mcp:1",
+                "example:cleanroom:1:universal",
+                "example:cleanroom:1:sources",
+                List.of(),
+                List.of(),
+                2);
     }
 
     private static List<CleanroomMetadata.InstallerLibrary> lwjglNativeCandidates(String... modules) {
