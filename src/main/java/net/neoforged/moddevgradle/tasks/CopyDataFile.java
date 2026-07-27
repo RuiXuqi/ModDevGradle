@@ -8,10 +8,15 @@ import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputFiles;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
 
+@DisableCachingByDefault(because = "Copies a small number of generated data files")
 public abstract class CopyDataFile extends DefaultTask {
     @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
     public abstract ListProperty<RegularFile> getInputFiles();
 
     @OutputFiles

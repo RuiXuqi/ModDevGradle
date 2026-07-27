@@ -570,10 +570,9 @@ structured contract.
 
 Phase 4 is locally verified for Cleanroom 0.5.17-alpha on Windows x86_64:
 
-- Gradle runs and generated scripts select Java 25 while the Gradle 8.9 daemon
-  remains on Java 21. Gradle 8.9 cannot itself run on Java 25 because its Groovy
-  tooling rejects class-file major version 69, but it can provision and launch a
-  Java 25 game toolchain.
+- Gradle runs and generated scripts select Java 25. With the wrapper upgraded to
+  Gradle 9.6.1, the daemon, NFRT artifact and asset tasks, and game launches can
+  all use Java 25 without provisioning Java 21.
 - The runtime graph contains the seven LWJGL 3.4.1 Windows native jars and no
   LWJGL 2, `netty-all`, legacy OSHI, or Mojang ICU artifact. The five Paulscode
   audio libraries remain, while exclusions on the loader dependency prevent

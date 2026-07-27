@@ -24,6 +24,8 @@ import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.OutputFiles;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 import org.jetbrains.annotations.ApiStatus;
@@ -63,6 +65,7 @@ public abstract class CreateMinecraftArtifacts extends NeoFormRuntimeTask {
      * command line option.
      */
     @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getAccessTransformers();
 
     /**
@@ -72,6 +75,7 @@ public abstract class CreateMinecraftArtifacts extends NeoFormRuntimeTask {
      * This is a more precise version of setting {@link #getValidateAccessTransformers()} to {@code true}.
      */
     @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getValidatedAccessTransformers();
 
     /**
@@ -79,6 +83,7 @@ public abstract class CreateMinecraftArtifacts extends NeoFormRuntimeTask {
      * command line option.
      */
     @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getInterfaceInjectionData();
 
     /**
@@ -106,6 +111,7 @@ public abstract class CreateMinecraftArtifacts extends NeoFormRuntimeTask {
      * command line parameter.
      */
     @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getParchmentData();
 
     /**

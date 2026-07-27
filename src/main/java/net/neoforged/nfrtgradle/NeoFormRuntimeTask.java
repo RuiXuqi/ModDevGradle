@@ -26,11 +26,13 @@ import org.gradle.api.tasks.Optional;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.gradle.jvm.toolchain.JavaToolchainService;
 import org.gradle.process.ExecOperations;
+import org.gradle.work.DisableCachingByDefault;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Base task implementation for running the NFRT CLI, regardless of which sub-command is used.
  */
+@DisableCachingByDefault(because = "Concrete NFRT operations manage their own caching semantics")
 public abstract class NeoFormRuntimeTask extends DefaultTask {
     /**
      * To help NFRT avoid unnecessary downloads of artifacts that Gradle has already cached, and to allow

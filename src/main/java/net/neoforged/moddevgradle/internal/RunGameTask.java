@@ -15,6 +15,8 @@ import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.Optional;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
@@ -37,6 +39,7 @@ public abstract class RunGameTask extends JavaExec {
      */
     @InputFile
     @Optional
+    @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getVmArgsFile();
 
     /**
@@ -45,6 +48,7 @@ public abstract class RunGameTask extends JavaExec {
      */
     @InputFile
     @Optional
+    @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getProgramArgsFile();
 
     @Internal

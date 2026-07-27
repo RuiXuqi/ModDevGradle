@@ -139,6 +139,12 @@ public record ModDevArtifactsWorkflow(
             // this can occur if any dependency resolution happens since it reads this version for the attributes
         }
 
+        // NFRT requires at least Java 21, while newer platforms may require it to run on their runtime JDK.
+        var nfrtJavaExecutable = javaToolchainService
+                .launcherFor(spec -> spec.getLanguageVersion()
+                        .set(JavaLanguageVersion.of(Math.max(21, runtimeJavaVersion))))
+                .map(javaLauncher -> javaLauncher.getExecutablePath().getAsFile().getAbsolutePath());
+
         var parchment = extension.getParchment();
         var parchmentData = configurations.create("parchmentData", spec -> {
             spec.setDescription("Data used to add parameter names and javadoc to Minecraft sources");
@@ -160,13 +166,7 @@ public record ModDevArtifactsWorkflow(
             task.getToolsJavaExecutable().set(javaToolchainService
                     .launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.of(toolsJavaVersion)))
                     .map(javaLauncher -> javaLauncher.getExecutablePath().getAsFile().getAbsolutePath()));
-            // NFRT itself needs to run with a newer version of the JDK to be able to compile with -release 25, for example
-            // It can however not run with Java 25 and compile Java 8 code while maintaining the same lambda naming.
-            if (runtimeJavaVersion > 21) {
-                task.getJavaExecutable().set(javaToolchainService
-                        .launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.of(runtimeJavaVersion)))
-                        .map(javaLauncher -> javaLauncher.getExecutablePath().getAsFile().getAbsolutePath()));
-            }
+            task.getJavaExecutable().set(nfrtJavaExecutable);
 
             task.getAccessTransformers().from(accessTransformers);
             // If AT validation is enabled, add the user-supplied AT paths as files to be validated,
@@ -217,6 +217,7 @@ public record ModDevArtifactsWorkflow(
             for (var configuration : createManifestConfigurations) {
                 task.addArtifactsToManifest(configuration);
             }
+            task.getJavaExecutable().set(nfrtJavaExecutable);
             task.getAssetPropertiesFile().set(modDevBuildDir.map(dir -> dir.file("minecraft_assets.properties")));
             task.getNeoForgeArtifact().set(moddingDependencies.neoForgeDependencyNotation());
             task.getNeoFormArtifact().set(moddingDependencies.neoFormDependencyNotation());

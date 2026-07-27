@@ -19,8 +19,10 @@ import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
 import org.jetbrains.annotations.Nullable;
 
+@DisableCachingByDefault(because = "Extracted native libraries are runtime-specific and inexpensive to recreate")
 public abstract class ExtractNatives extends DefaultTask {
     private final ArchiveOperations archiveOperations;
     private final FileSystemOperations fileSystemOperations;

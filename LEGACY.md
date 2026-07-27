@@ -114,8 +114,9 @@ mcpForge {
 NFRT `2.0.29-legacy` is not published remotely yet. Until it is available from the configured repositories,
 publish the matching `legacy` branch of NeoFormRuntime to Maven Local and add `mavenLocal()` to the project's
 repositories. This is a pre-release provisioning requirement, not a repository that the plugin adds globally.
-The Gradle daemon itself should run on Java 21; MDG uses the project toolchain to compile and launch Cleanroom
-with Java 25.
+Use Gradle 9.1 or newer when running the Gradle daemon on Java 25; Gradle 9.6.1 is the currently verified
+baseline. MDG uses the same Java 25 toolchain for Cleanroom artifact preparation and game launches, so a
+Cleanroom-only workspace does not need Java 21 installed.
 
 MDG reads Cleanroom's userdev and installer metadata to select LWJGL 3.4.1 modules and exactly one matching
 native classifier for the current operating system and architecture; do not add LWJGL 2 or native jars manually.

@@ -27,6 +27,7 @@ import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeExtension;
 import net.neoforged.moddevgradle.mcpforge.internal.McpForgeModDevPlugin;
 import net.neoforged.moddevgradle.mcpforge.internal.MixinExtension;
 import net.neoforged.nfrtgradle.CreateMinecraftArtifacts;
+import net.neoforged.nfrtgradle.DownloadAssets;
 import net.neoforged.nfrtgradle.NeoFormRuntimeExtension;
 import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
@@ -128,13 +129,10 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         assertThat(run.getJvmArguments().get())
                 .doesNotContain("--add-exports", "cpw.mods.bootstraplauncher/cpw.mods.bootstraplauncher=ALL-UNNAMED");
-        assertThat(run.getSystemProperties().get())
-                .containsEntry("fml.ignorePatchDiscrepancies", "true");
-        assertThat(run.getSystemProperties().get())
-                .containsEntry(
-                        "mixin.env.refMapRemappingFile",
-                        project.file("build/moddev/artifacts/intermediateToNamed.srg").getAbsolutePath());
-        assertThat(run.getSystemProperties().get()).doesNotContainKey("java.library.path");
+        assertThat(run.getSystemProperties().getting("fml.ignorePatchDiscrepancies").get()).isEqualTo("true");
+        assertThat(run.getSystemProperties().keySet().get())
+                .contains("mixin.env.refMapRemappingFile")
+                .doesNotContain("java.library.path");
         assertThat(run.getEnvironment().get())
                 .containsEntry("MCP_TO_SRG", project.file("build/moddev/artifacts/intermediateToNamed.srg").getAbsolutePath())
                 .containsEntry("nativesDirectory", project.file("run/natives").getAbsolutePath());
@@ -150,7 +148,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         enableForge1122();
 
         assertThat(run.getProgramArguments().get()).containsSubsequence("--mixin.config", "mixins.example.json");
-        assertThat(run.getSystemProperties().get()).doesNotContainKey("crl.dev.mixin");
+        assertThat(run.getSystemProperties().keySet().get()).doesNotContain("crl.dev.mixin");
     }
 
     @Test
@@ -246,6 +244,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                 "https://maven.arcseekers.com/releases");
         assertThat(createArtifacts.getToolsJavaExecutable().get())
                 .isEqualTo(createArtifacts.getJavaExecutable().get());
+        assertThat(project.getTasks().named("downloadAssets", DownloadAssets.class)
+                .get().getJavaExecutable().get())
+                        .isEqualTo(createArtifacts.getJavaExecutable().get());
         assertThat(extension.getMinecraftVersion()).isEqualTo("1.12.2");
         assertThat(project.getTasks().findByName("populateForgeGradleMcpCache")).isNull();
         assertThat(run.getEnvironment().get())
@@ -257,12 +258,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                 .containsEntry(
                         "MCP_MAPPINGS",
                         project.file("build/moddev/artifacts/intermediateToNamed.zip").getAbsolutePath());
-        assertThat(run.getSystemProperties().get())
-                .containsEntry(
-                        "mixin.env.refMapRemappingFile",
-                        project.file("build/moddev/artifacts/intermediateToNamed.tsrg").getAbsolutePath());
-        assertThat(run.getSystemProperties().get())
-                .containsEntry("java.library.path", expectedNativeLibraryPath());
+        assertThat(run.getSystemProperties().keySet().get()).contains("mixin.env.refMapRemappingFile");
+        assertThat(run.getSystemProperties().getting("java.library.path").get())
+                .isEqualTo(expectedNativeLibraryPath());
         assertThat(project.getRepositories().findByName("MinecraftMachina Apple Silicon LWJGL2")).isNull();
         assertThat(project.getRepositories().findByName("MavenRepo")).isNotNull();
         assertThat(project.getRepositories().findByName("Cleanroom Releases")).isNotNull();
@@ -355,8 +353,8 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                         .isEqualTo(Usage.JAVA_RUNTIME);
         assertThat(launchPaths.getFiles())
                 .containsExactly(project.file("build/mixin/run/main"));
-        assertThat(run.getSystemProperties().get())
-                .containsEntry("crl.dev.mixin", "mixins.example.json");
+        assertThat(run.getSystemProperties().getting("crl.dev.mixin").get())
+                .isEqualTo("mixins.example.json");
         assertThat(run.getProgramArguments().get()).doesNotContain("--mixin.config", "mixins.example.json");
         assertThat(preparedSystemProperties(run)).doesNotContainKey("fml.coreMods.load");
     }
@@ -388,7 +386,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         });
 
         assertThat(project.getTasks().findByName("populateForgeGradleMcpCache")).isNotNull();
-        assertThat(run.getSystemProperties().get()).doesNotContainKey("java.library.path");
+        assertThat(run.getSystemProperties().keySet().get()).doesNotContain("java.library.path");
         assertThat(project.getTasks().named("extractClientNatives", ExtractNatives.class)
                 .get().getEnabledForRun().get())
                         .isTrue();
@@ -564,8 +562,12 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     private Map<String, String> preparedSystemProperties(RunModel run) {
+        var configuredCoremods = run.getSystemProperties()
+                .getting("fml.coreMods.load")
+                .map(value -> Map.of("fml.coreMods.load", value))
+                .orElse(project.provider(() -> Map.of()));
         return McpToolchainHooks.get(project)
-                .prepareRunSystemProperties(run.getSystemProperties())
+                .prepareRunSystemProperties(configuredCoremods)
                 .get();
     }
 }

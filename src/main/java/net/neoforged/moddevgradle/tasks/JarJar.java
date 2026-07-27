@@ -30,6 +30,7 @@ import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Nested;
@@ -38,8 +39,10 @@ import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
+import org.gradle.work.DisableCachingByDefault;
 import org.jetbrains.annotations.ApiStatus;
 
+@DisableCachingByDefault(because = "Produces an intermediate directory consumed by archive tasks")
 public abstract class JarJar extends DefaultTask {
     private static final String DEFAULT_GROUP = "jarjar";
 
@@ -48,6 +51,7 @@ public abstract class JarJar extends DefaultTask {
     protected abstract JarJarArtifacts getJarJarArtifacts();
 
     // Used for NO-SOURCE tracking to prevent the task from running if no configurations are defined
+    @Classpath
     @InputFiles
     @SkipWhenEmpty
     @ApiStatus.Internal

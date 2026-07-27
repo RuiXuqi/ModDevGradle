@@ -246,19 +246,22 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         var namedToIntermediate = artifacts.requestAdditionalMinecraftArtifact(
                 "namedToIntermediaryMappingSrg", "namedToIntermediate.srg");
         obf.getNamedToSrgMappings().set(namedToIntermediate);
-        var intermediateToNamed = artifacts.requestAdditionalMinecraftArtifact("intermediaryToNamedMapping", "intermediateToNamed.srg");
+        var intermediateToNamedPath = artifacts.artifactsBuildDir().map(dir -> dir.file("intermediateToNamed.srg"));
+        var intermediateToNamed = artifacts.requestAdditionalMinecraftArtifact("intermediaryToNamedMapping", intermediateToNamedPath);
+        var intermediateToNamedTsrgPath = artifacts.artifactsBuildDir().map(dir -> dir.file("intermediateToNamed.tsrg"));
         var intermediateToNamedTsrg = artifacts.requestAdditionalMinecraftArtifact(
-                "intermediaryToNamedMappingTsrg", "intermediateToNamed.tsrg");
-        var mappingsCsv = artifacts.requestAdditionalMinecraftArtifact("csvMapping", "intermediateToNamed.zip");
-        var mixinRuntimeMappings = switch (mixinProfile.runtimeMappingFormat()) {
-            case SRG -> intermediateToNamed;
-            case TSRG -> intermediateToNamedTsrg;
-        };
+                "intermediaryToNamedMappingTsrg", intermediateToNamedTsrgPath);
+        var mappingsCsvPath = artifacts.artifactsBuildDir().map(dir -> dir.file("intermediateToNamed.zip"));
+        var mappingsCsv = artifacts.requestAdditionalMinecraftArtifact("csvMapping", mappingsCsvPath);
+        var mixinRuntimeMappingsPath = artifacts.artifactsBuildDir().map(dir -> dir.file(switch (mixinProfile.runtimeMappingFormat()) {
+            case SRG -> "intermediateToNamed.srg";
+            case TSRG -> "intermediateToNamed.tsrg";
+        }));
         obf.getSrgToNamedMappings().set(mappingsCsv);
         var notchToIntermediate = artifacts.requestAdditionalMinecraftArtifact("notchToIntermediaryMapping", "notchToIntermediate.srg");
         if (profile.userdevProfile().suppliesRunEnvironment()) {
             configureUserDevRunEnvironment(
-                    project, extension, dependencies, artifacts, intermediateToNamedTsrg, mappingsCsv);
+                    project, extension, dependencies, artifacts, intermediateToNamedTsrgPath, mappingsCsvPath);
         }
 
         // ForgeGradle-2 compatibility: mirror the MCP data into the FG-2 cache layout
@@ -328,8 +331,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                         : "net.minecraftforge.fml.common.launcher.FMLTweaker"));
                 run.getEnvironment().put("nativesDirectory",
                         run.getGameDirectory().map(d -> d.dir("natives").getAsFile().getAbsolutePath()));
-                run.getEnvironment().put("MCP_TO_SRG", intermediateToNamed.map(f -> f.getAsFile().getAbsolutePath()));
-                run.getEnvironment().put("MCP_MAPPINGS", mappingsCsv.map(f -> f.getAsFile().getAbsolutePath()));
+                run.getEnvironment().put("MCP_TO_SRG", intermediateToNamedPath.map(f -> f.getAsFile().getAbsolutePath()));
+                run.getEnvironment().put("MCP_MAPPINGS", mappingsCsvPath.map(f -> f.getAsFile().getAbsolutePath()));
                 var assetProps = project.getLayout().getBuildDirectory().file("moddev/minecraft_assets.properties");
                 run.getEnvironment().put("assetIndex", assetProps.map(f -> DownloadedAssetsReference.loadProperties(f.getAsFile()).assetIndex()));
                 run.getEnvironment().put("assetDirectory", assetProps.map(f -> DownloadedAssetsReference.loadProperties(f.getAsFile()).assetsRoot()));
@@ -344,7 +347,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             }
 
             run.getSystemProperties().put("mixin.env.remapRefMap", "true");
-            run.getSystemProperties().put("mixin.env.refMapRemappingFile", mixinRuntimeMappings.map(f -> f.getAsFile().getAbsolutePath()));
+            run.getSystemProperties().put("mixin.env.refMapRemappingFile", mixinRuntimeMappingsPath.map(f -> f.getAsFile().getAbsolutePath()));
 
             if (mixinProfile.configSystemProperty() != null) {
                 var configSystemProperty = mixinProfile.configSystemProperty();
