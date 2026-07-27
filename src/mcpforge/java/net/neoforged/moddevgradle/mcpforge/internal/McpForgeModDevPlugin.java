@@ -241,7 +241,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         mixin.getLegacyAnnotationProcessorDependenciesEnabled()
                 .set(mixinProfile.legacyAnnotationProcessorDependenciesEnabled());
 
-        var namedToIntermediate = artifacts.requestAdditionalMinecraftArtifact("namedToIntermediaryMapping", "namedToIntermediate.tsrg");
+        var namedToIntermediate = artifacts.requestAdditionalMinecraftArtifact(
+                "namedToIntermediaryMappingSrg", "namedToIntermediate.srg");
         obf.getNamedToSrgMappings().set(namedToIntermediate);
         var intermediateToNamed = artifacts.requestAdditionalMinecraftArtifact("intermediaryToNamedMapping", "intermediateToNamed.srg");
         var intermediateToNamedTsrg = artifacts.requestAdditionalMinecraftArtifact(
@@ -533,7 +534,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             ModdingDependencies dependencies,
             ArtifactNamingStrategy artifactNamingStrategy) {}
 
-    /** Registers the platform metadata rules with bootstrapped config JSONs (see {@link MetadataBootstrap}). */
+    /**
+     * Registers the platform metadata rules with bootstrapped config JSONs (see {@link MetadataBootstrap}).
+     */
     private static void configureMetadataTransforms(Project project, ResolvedMcpPlatform profile) {
         switch (profile.kind()) {
             case NEOFORGE, FORGE -> {
@@ -873,7 +876,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         project.getTasks().withType(CreateMinecraftArtifacts.class).configureEach(t -> t.dependsOn(extractDepAts));
     }
 
-    /** Creates the raw runtime-mod view used to discover dependency {@code FMLCorePlugin} manifests. */
+    /**
+     * Creates the raw runtime-mod view used to discover dependency {@code FMLCorePlugin} manifests.
+     */
     private Configuration configureDependencyCoremodScanning(Project project) {
         var coremodScan = project.getConfigurations().create("mcpCoremodScan", c -> {
             c.setDescription("Runtime mod dependencies scanned for FMLCorePlugin manifests (raw SRG variant, no remapping)");
@@ -889,7 +894,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         return coremodScan;
     }
 
-    /** Creates the named runtime-mod view used by platform-native development discovery. */
+    /**
+     * Creates the named runtime-mod view used by platform-native development discovery.
+     */
     private Configuration configureRuntimeModClasspath(Project project) {
         var runtimeClasspath = project.getConfigurations().getByName(JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME);
         var runtimeMods = project.getConfigurations().create("mcpRuntimeModClasspath", c -> {

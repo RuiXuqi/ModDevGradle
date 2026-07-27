@@ -30,11 +30,15 @@ import org.gradle.api.tasks.TaskAction;
  * property ForgeGradle-2's {@code GradleStartCommon} would have set resolves to a real file.
  */
 public abstract class PopulateForgeGradleMcpCache extends DefaultTask {
-    /** Gradle dependency notation of the legacy MCP mapping zip, e.g. {@code de.oceanlabs.mcp:mcp_stable:39-1.12@zip}. */
+    /**
+     * Gradle dependency notation of the legacy MCP mapping zip, e.g. {@code de.oceanlabs.mcp:mcp_stable:39-1.12@zip}.
+     */
     @Input
     public abstract Property<String> getMcpMappings();
 
-    /** The Minecraft version, e.g. {@code 1.12.2}. */
+    /**
+     * The Minecraft version, e.g. {@code 1.12.2}.
+     */
     @Input
     public abstract Property<String> getMinecraftVersion();
 
@@ -46,19 +50,27 @@ public abstract class PopulateForgeGradleMcpCache extends DefaultTask {
     @Input
     public abstract Property<String> getCacheBaseDirectory();
 
-    /** The MCP CSV mapping zip (methods/fields/params), as produced by NFRT's {@code csvMapping} result. */
+    /**
+     * The MCP CSV mapping zip (methods/fields/params), as produced by NFRT's {@code csvMapping} result.
+     */
     @InputFile
     public abstract RegularFileProperty getCsvMappings();
 
-    /** The SRG-&gt;MCP SRG mapping file (NFRT {@code intermediaryToNamedMapping}), mirrors {@code srgs/srg-mcp.srg}. */
+    /**
+     * The SRG-&gt;MCP SRG mapping file (NFRT {@code intermediaryToNamedMapping}), mirrors {@code srgs/srg-mcp.srg}.
+     */
     @InputFile
     public abstract RegularFileProperty getSrgToMcpMappings();
 
-    /** The MCP-&gt;SRG mapping file (NFRT {@code namedToIntermediaryMapping}), mirrors {@code srgs/mcp-srg.srg}. */
+    /**
+     * The MCP-&gt;SRG mapping file (NFRT {@code namedToIntermediaryMappingSrg}), mirrors {@code srgs/mcp-srg.srg}.
+     */
     @InputFile
     public abstract RegularFileProperty getMcpToSrgMappings();
 
-    /** The notch-&gt;SRG mapping file (NFRT {@code notchToIntermediaryMapping}); when present, {@code srgs/notch-srg.srg} and the derived maps are written. */
+    /**
+     * The notch-&gt;SRG mapping file (NFRT {@code notchToIntermediaryMapping}); when present, {@code srgs/notch-srg.srg} and the derived maps are written.
+     */
     @InputFile
     @Optional
     public abstract RegularFileProperty getNotchToSrgMappings();
@@ -144,7 +156,9 @@ public abstract class PopulateForgeGradleMcpCache extends DefaultTask {
         }
     }
 
-    /** Compose two maps: for each left->mid in {@code first}, emit left->(mid looked up in {@code second}). */
+    /**
+     * Compose two maps: for each left->mid in {@code first}, emit left->(mid looked up in {@code second}).
+     */
     private static SrgMap compose(SrgMap first, SrgMap second) {
         var result = new SrgMap();
         for (var entry : first.entries()) {

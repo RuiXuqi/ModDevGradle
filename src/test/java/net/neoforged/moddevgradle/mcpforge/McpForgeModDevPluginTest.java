@@ -206,6 +206,10 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(createArtifacts.getNeoForgeArtifact().get())
                 .isEqualTo("com.cleanroommc:cleanroom:" + CLEANROOM_VERSION + ":userdev");
         assertThat(createArtifacts.getLegacyMcpMappings().get()).isEqualTo(MCP_MAPPINGS);
+        assertThat(createArtifacts.getAdditionalResults().get())
+                .containsEntry(
+                        "namedToIntermediaryMappingSrg",
+                        project.file("build/moddev/artifacts/namedToIntermediate.srg"));
         assertThat(createArtifacts.getAdditionalRepositories().get()).containsExactly(
                 "https://repo.maven.apache.org/maven2/",
                 "https://libraries.minecraft.net/",
@@ -383,7 +387,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         });
     }
 
-    /** Local stand-in for the Forge and MCP repositories so enabling never resolves against the network. */
+    /**
+     * Local stand-in for the Forge and MCP repositories so enabling never resolves against the network.
+     */
     private void writeForgeFixtureRepository() throws IOException {
         var moduleDir = writeFixtureModule("net.minecraftforge", "forge", FORGE_VERSION);
         writeJarEntry(moduleDir.resolve("forge-" + FORGE_VERSION + "-userdev3.jar"), "config.json", """
@@ -419,7 +425,9 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         writeMcpConfigFixture("1.12.2");
     }
 
-    /** Local stand-in for the Cleanroom and MCP repositories so enabling never resolves against the network. */
+    /**
+     * Local stand-in for the Cleanroom and MCP repositories so enabling never resolves against the network.
+     */
     private void writeCleanroomFixtureRepository() throws IOException {
         var moduleDir = writeFixtureModule("com.cleanroommc", "cleanroom", CLEANROOM_VERSION);
         writeJarEntry(moduleDir.resolve("cleanroom-" + CLEANROOM_VERSION + "-userdev.jar"), "config.json", """
