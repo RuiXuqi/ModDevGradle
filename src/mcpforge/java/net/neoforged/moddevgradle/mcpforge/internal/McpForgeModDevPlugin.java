@@ -87,6 +87,8 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     public static final String MIXIN_EXTENSION = "mixin";
     public static final String OBFUSCATION_EXTENSION = "obfuscation";
     public static final String MCPFORGE_EXTENSION = "mcpForge";
+    static final String CONFIGURATION_COMPILE_MOD_CLASSPATH = "mcpCompileModClasspath";
+    static final String CONFIGURATION_RUNTIME_MOD_CLASSPATH = "mcpRuntimeModClasspath";
 
     public static final String CONFIGURATION_TOOL_ART = "autoRenamingToolRuntime";
     public static final String CONFIGURATION_TOOL_INSTALLERTOOLS = "installerToolsRuntime";
@@ -162,7 +164,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         mixin.getDisableOverwriteChecker().convention(false);
         mixin.getLegacyAnnotationProcessorDependenciesEnabled().convention(true);
 
-        configureDependencyRemapping(project, obf);
+        configureDependencyRemapping(project);
 
         var dataFileCollections = DataFileCollections.create(project);
         project.getExtensions().create(
@@ -191,7 +193,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         configureMetadataTransforms(project, profile);
         var automaticCoremods = createAutomaticCoremods(project, profile);
         FileCollection runtimeModClasspath = profile.behavior().runDiscovery().runtimeModsOnDiscoveryPath()
-                ? configureRuntimeModClasspath(project)
+                ? discoverableRuntimeMods(project)
                 : project.files();
         var mixin = ExtensionUtils.getExtension(project, MIXIN_EXTENSION, MixinExtension.class);
         project.getExtensions().add(
@@ -368,14 +370,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         artifacts.runtimeDependencies()
                 .getDependencies().add(project.getDependencyFactory().create(project.files(mappingsCsv)));
 
-        var remapDeps = project.getConfigurations().create("remappingDependencies", spec -> {
-            spec.setDescription("An internal configuration that contains the Minecraft dependencies, used for remapping mods");
-            spec.setCanBeConsumed(false);
-            spec.setCanBeDeclared(false);
-            spec.setCanBeResolved(true);
-            spec.extendsFrom(artifacts.runtimeDependencies());
-        });
-
         // Resolve the declared Mixin provider coordinates (mixinProvider DSL) to their raw SRG jars so the
         // RemappingTransform can exempt them from the bundled-spongepowered strip. Resolved lazily.
         var mixinProviderConfig = project.getConfigurations().create("mcpMixinProviders", spec -> {
@@ -394,7 +388,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         project.getDependencies().registerTransform(RemappingTransform.class, params -> {
             params.parameters(parameters -> {
                 obf.configureSrgToNamedOperation(parameters.getRemapOperation());
-                parameters.getMinecraftDependencies().from(remapDeps);
                 parameters.getMixinProviders().from(mixinProviderConfig);
             });
             params.getFrom()
@@ -780,7 +773,7 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         return true;
     }
 
-    private void configureDependencyRemapping(Project project, ObfuscationExtension obf) {
+    private void configureDependencyRemapping(Project project) {
         // JarJar cross-project deps must be remapped to SRG without affecting external deps (already in the right
         // namespace). Requesting the srg attribute on cross-project deps excludes the named variant from selection.
         var sourceSets = ExtensionUtils.getSourceSets(project);
@@ -809,37 +802,84 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
             type.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, srgMappings);
         });
 
-        // Loom-style transitive mod* configurations: a modImplementation dep pulls its own transitives (e.g.
-        // CraftTweaker2-Main -> API -> ZenScript). Transitives resolve to the default SRG variant and are remapped to
-        // named by the SRG->named transform, triggered because the classpath configurations request named (below).
+        // Keep potential mod artifacts in dedicated graphs. Platform and ordinary Java dependencies remain on the
+        // standard classpaths and never request the named mapping attribute.
         for (var configurationName : MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
-            createTransitiveRemappingConfiguration(project, project.getConfigurations().getByName(configurationName));
+            createTransitiveModDependencyBucket(project, configurationName);
         }
 
-        // Request the named variant on the classpath configurations so the SRG->named transform fires on every jar
-        // in the graph. Non-MC libs (guava, etc.) have no SRG names, so the transform is a no-op/cache-hit for them.
-        for (var configName : new String[] {
-                JavaPlugin.COMPILE_CLASSPATH_CONFIGURATION_NAME,
-                JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME,
-                "testCompileClasspath",
-                "testRuntimeClasspath" }) {
-            project.getConfigurations().named(configName, c -> c.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, namedMappings));
-        }
+        var configurations = project.getConfigurations();
+        var compileClasspath = configurations.create(CONFIGURATION_COMPILE_MOD_CLASSPATH, c -> {
+            c.setDescription("Named compile-time view of transitive MCP mod dependencies");
+            c.setCanBeConsumed(false);
+            c.setCanBeDeclared(false);
+            c.setCanBeResolved(true);
+            c.extendsFrom(
+                    configurations.getByName("modImplementation"),
+                    configurations.getByName("modCompileOnly"),
+                    configurations.getByName("modApi"),
+                    configurations.getByName("modCompileOnlyApi"));
+            c.shouldResolveConsistentlyWith(configurations.getByName(JavaPlugin.COMPILE_CLASSPATH_CONFIGURATION_NAME));
+            c.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, namedMappings);
+            c.getAttributes().attribute(
+                    Usage.USAGE_ATTRIBUTE,
+                    project.getObjects().named(Usage.class, Usage.JAVA_API));
+        });
+        var runtimeClasspath = configurations.create(CONFIGURATION_RUNTIME_MOD_CLASSPATH, c -> {
+            c.setDescription("Named runtime view of transitive MCP mod dependencies");
+            c.setCanBeConsumed(false);
+            c.setCanBeDeclared(false);
+            c.setCanBeResolved(true);
+            c.extendsFrom(
+                    configurations.getByName("modImplementation"),
+                    configurations.getByName("modRuntimeOnly"),
+                    configurations.getByName("modApi"));
+            c.shouldResolveConsistentlyWith(configurations.getByName(JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME));
+            c.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, namedMappings);
+            c.getAttributes().attribute(
+                    Usage.USAGE_ATTRIBUTE,
+                    project.getObjects().named(Usage.class, Usage.JAVA_RUNTIME));
+        });
+
+        attachModClasspathsToJavaModel(project, compileClasspath, runtimeClasspath);
+        preservePublishedModDependencies(project);
     }
 
     /**
-     * Creates a transitive {@code mod<Parent>} configuration (e.g. {@code modImplementation}) that the parent extends
-     * from. Remapping is driven by the classpath configurations requesting the named attribute.
+     * Creates a transitive {@code mod<Parent>} declaration bucket (e.g. {@code modImplementation}).
      */
-    private static void createTransitiveRemappingConfiguration(Project project, Configuration parent) {
-        var modConfig = project.getConfigurations().create(
-                "mod" + StringUtils.capitalize(parent.getName()), spec -> {
-                    spec.setDescription("Mod dependencies of " + parent.getName() + " (transitive, remapped SRG->named)");
+    private static void createTransitiveModDependencyBucket(Project project, String parentName) {
+        project.getConfigurations().create(
+                "mod" + StringUtils.capitalize(parentName), spec -> {
+                    spec.setDescription("Mod dependencies corresponding to " + parentName + " (transitive, selectively remapped SRG->named)");
                     spec.setCanBeConsumed(false);
                     spec.setCanBeResolved(false);
                     spec.setTransitive(true);
                 });
-        parent.extendsFrom(modConfig);
+    }
+
+    private static void attachModClasspathsToJavaModel(
+            Project project,
+            Configuration compileModClasspath,
+            Configuration runtimeModClasspath) {
+        var sourceSets = ExtensionUtils.getSourceSets(project);
+        for (var sourceSetName : List.of(SourceSet.MAIN_SOURCE_SET_NAME, SourceSet.TEST_SOURCE_SET_NAME)) {
+            sourceSets.named(sourceSetName, sourceSet -> {
+                sourceSet.setCompileClasspath(sourceSet.getCompileClasspath().plus(compileModClasspath));
+                sourceSet.setRuntimeClasspath(sourceSet.getRuntimeClasspath().plus(runtimeModClasspath));
+            });
+        }
+    }
+
+    private static void preservePublishedModDependencies(Project project) {
+        var configurations = project.getConfigurations();
+        configurations.named(JavaPlugin.API_ELEMENTS_CONFIGURATION_NAME, c -> c.extendsFrom(
+                configurations.getByName("modApi"),
+                configurations.getByName("modCompileOnlyApi")));
+        configurations.named(JavaPlugin.RUNTIME_ELEMENTS_CONFIGURATION_NAME, c -> c.extendsFrom(
+                configurations.getByName("modImplementation"),
+                configurations.getByName("modRuntimeOnly"),
+                configurations.getByName("modApi")));
     }
 
     /**
@@ -895,24 +935,12 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
     }
 
     /**
-     * Creates the named runtime-mod view used by platform-native development discovery.
+     * Filters the named runtime-mod view to artifacts that a platform should discover as mods.
      */
-    private Configuration configureRuntimeModClasspath(Project project) {
-        var runtimeClasspath = project.getConfigurations().getByName(JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME);
-        var runtimeMods = project.getConfigurations().create("mcpRuntimeModClasspath", c -> {
-            c.setDescription("Runtime mod dependencies loaded through platform-native development discovery");
-            c.setCanBeConsumed(false);
-            c.setCanBeResolved(true);
-            c.shouldResolveConsistentlyWith(runtimeClasspath);
-            c.getAttributes().attribute(MinecraftMappings.ATTRIBUTE, namedMappings);
-            c.getAttributes().attribute(
-                    Usage.USAGE_ATTRIBUTE,
-                    project.getObjects().named(Usage.class, Usage.JAVA_RUNTIME));
-        });
-        for (var parentName : RUNTIME_MOD_DEPENDENCY_PARENT_CONFIGURATIONS) {
-            runtimeMods.extendsFrom(project.getConfigurations().getByName("mod" + StringUtils.capitalize(parentName)));
-        }
-        return runtimeMods;
+    private FileCollection discoverableRuntimeMods(Project project) {
+        return project.getConfigurations()
+                .getByName(CONFIGURATION_RUNTIME_MOD_CLASSPATH)
+                .filter(McpDependencyArtifactInspector::isDiscoverableMod);
     }
 
     private Provider<String> createAutomaticCoremods(Project project, ResolvedMcpPlatform profile) {

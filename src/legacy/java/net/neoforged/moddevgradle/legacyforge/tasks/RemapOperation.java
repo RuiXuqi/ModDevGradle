@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import javax.inject.Inject;
 import net.neoforged.moddevgradle.internal.utils.NetworkSettingPassthrough;
 import org.gradle.api.file.ConfigurableFileCollection;
@@ -40,6 +41,13 @@ public abstract class RemapOperation implements Serializable {
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getMappings();
 
+    public void execute(ExecOperations operations, File input, File output) throws IOException {
+        if (getToolType().get() == ToolType.ART) {
+            throw new IllegalStateException("ART remapping requires a library classpath");
+        }
+        execute(operations, input, output, null);
+    }
+
     public void execute(ExecOperations operations, File input, File output, FileCollection libraries) throws IOException {
         final List<String> args = new ArrayList<>();
 
@@ -47,7 +55,8 @@ public abstract class RemapOperation implements Serializable {
         args.addAll(Arrays.asList("--output", output.getAbsolutePath()));
         if (getToolType().get() == ToolType.ART) {
             getMappings().forEach(file -> args.addAll(Arrays.asList("--names", file.getAbsolutePath())));
-            libraries.forEach(lib -> args.addAll(Arrays.asList("--lib", lib.getAbsolutePath())));
+            Objects.requireNonNull(libraries, "libraries")
+                    .forEach(lib -> args.addAll(Arrays.asList("--lib", lib.getAbsolutePath())));
             args.add("--disable-abstract-param");
             args.add("--strip-sigs");
         } else {

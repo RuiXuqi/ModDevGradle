@@ -22,6 +22,7 @@ import net.neoforged.moddevgradle.internal.ExtractNatives;
 import net.neoforged.moddevgradle.internal.McpToolchainHooks;
 import net.neoforged.moddevgradle.internal.RunGameTask;
 import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
+import net.neoforged.moddevgradle.legacyforge.internal.MinecraftMappings;
 import net.neoforged.moddevgradle.mcpforge.dsl.McpForgeExtension;
 import net.neoforged.moddevgradle.mcpforge.internal.McpForgeModDevPlugin;
 import net.neoforged.moddevgradle.mcpforge.internal.MixinExtension;
@@ -85,7 +86,34 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         assertThat(project.getConfigurations().getByName("mcpCoremodScan").getExtendsFrom())
                 .extracting(configuration -> configuration.getName())
                 .containsExactlyInAnyOrder("modImplementation", "modRuntimeOnly", "modApi");
-        assertThat(project.getConfigurations().findByName("mcpRuntimeModClasspath")).isNull();
+        assertThat(project.getConfigurations().getByName("mcpRuntimeModClasspath").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .containsExactlyInAnyOrder("modImplementation", "modRuntimeOnly", "modApi");
+    }
+
+    @Test
+    void platformClasspathsRemainRawWhileOnlyModClasspathsRequestNamedMappings() {
+        var configurations = project.getConfigurations();
+
+        assertThat(configurations.getByName("compileClasspath").getAttributes().getAttribute(MinecraftMappings.ATTRIBUTE))
+                .isNull();
+        assertThat(configurations.getByName("runtimeClasspath").getAttributes().getAttribute(MinecraftMappings.ATTRIBUTE))
+                .isNull();
+        assertThat(configurations.getByName("mcpCompileModClasspath").getAttributes().getAttribute(MinecraftMappings.ATTRIBUTE)
+                .getName())
+                        .isEqualTo(MinecraftMappings.NAMED);
+        assertThat(configurations.getByName("mcpRuntimeModClasspath").getAttributes().getAttribute(MinecraftMappings.ATTRIBUTE)
+                .getName())
+                        .isEqualTo(MinecraftMappings.NAMED);
+        assertThat(configurations.getByName("implementation").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .doesNotContain("modImplementation");
+        assertThat(configurations.getByName("apiElements").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .contains("modApi", "modCompileOnlyApi");
+        assertThat(configurations.getByName("runtimeElements").getExtendsFrom())
+                .extracting(configuration -> configuration.getName())
+                .contains("modImplementation", "modRuntimeOnly", "modApi");
     }
 
     @Test
@@ -314,8 +342,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         var launchPaths = project.files();
         McpToolchainHooks.get(project).configureAdditionalRunClasspathPaths(launchPaths);
 
-        assertThat(discoveryPaths.getFrom())
-                .containsExactly(project.getConfigurations().getByName("mcpRuntimeModClasspath"));
+        assertThat(discoveryPaths.getFrom()).hasSize(1);
         assertThat(project.getConfigurations().findByName("mcpCoremodScan")).isNull();
         assertThat(project.getConfigurations().getByName("mcpRuntimeModClasspath").getExtendsFrom())
                 .extracting(configuration -> configuration.getName())

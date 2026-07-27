@@ -1,18 +1,17 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import javax.inject.Inject;
 import net.neoforged.moddevgradle.legacyforge.tasks.RemapOperation;
 import org.gradle.api.artifacts.transform.InputArtifact;
-import org.gradle.api.artifacts.transform.InputArtifactDependencies;
 import org.gradle.api.artifacts.transform.TransformAction;
 import org.gradle.api.artifacts.transform.TransformOutputs;
 import org.gradle.api.artifacts.transform.TransformParameters;
 import org.gradle.api.file.ConfigurableFileCollection;
-import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.FileSystemLocation;
 import org.gradle.api.provider.Provider;
-import org.gradle.api.tasks.CompileClasspath;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Nested;
 import org.gradle.api.tasks.PathSensitive;
@@ -23,10 +22,6 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
     @InputArtifact
     @PathSensitive(PathSensitivity.NONE)
     public abstract Provider<FileSystemLocation> getInputArtifact();
-
-    @CompileClasspath
-    @InputArtifactDependencies
-    public abstract FileCollection getDependencies();
 
     @Inject
     protected abstract ExecOperations getExecOperations();
@@ -40,21 +35,30 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
         // The file may not yet exist if IntelliJ requests it during indexing.
         if (!inputFile.exists()) return;
 
-        var mappedFile = outputs.file(inputFile.getName());
         try {
-            getParameters().getRemapOperation()
-                    .execute(
-                            getExecOperations(),
-                            inputFile,
-                            mappedFile,
-                            getDependencies().plus(getParameters().getMinecraftDependencies()));
+            var inspection = McpDependencyArtifactInspector.inspect(
+                    inputFile,
+                    getParameters().getRemapOperation().getMappings().getFiles());
+            var declaredProvider = getParameters().getMixinProviders().getFiles().contains(inputFile);
+            var stripMixin = inspection.containsSpongePowered()
+                    && !declaredProvider
+                    && !inspection.dedicatedSpongePoweredProvider();
+
+            if (!inspection.needsRemap() && !stripMixin) {
+                outputs.file(inputFile);
+                return;
+            }
+            var mappedFile = outputs.file(inputFile.getName());
+            if (inspection.needsRemap()) {
+                getParameters().getRemapOperation().execute(getExecOperations(), inputFile, mappedFile);
+            } else {
+                Files.copy(inputFile.toPath(), mappedFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
             // Strip bundled org.spongepowered.asm.* from non-provider jars. A bundler like VoxelMap ships a FULL old
             // Mixin (incl. tweaker, so content detection can't tell it from a real provider); only the user-declared
             // provider (mixinProvider DSL) is exempt. Without stripping, the old @Inject (no `order` member) shadows
             // MixinBooter 10.7's on the compile classpath.
-            if (mappedFile.isFile() && MixinJarUtils.containsSpongePowered(mappedFile)
-                    && !getParameters().getMixinProviders().getFiles().contains(inputFile)
-                    && !MixinJarUtils.isDedicatedSpongePoweredProvider(mappedFile)) {
+            if (stripMixin) {
                 MixinJarUtils.stripSpongePowered(mappedFile);
             }
         } catch (IOException e) {
@@ -66,11 +70,9 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
         @Nested
         RemapOperation getRemapOperation();
 
-        @InputFiles
-        @PathSensitive(PathSensitivity.NONE)
-        ConfigurableFileCollection getMinecraftDependencies();
-
-        /** Jars declared via {@code mixinProvider}; exempt from sponge-strip. */
+        /**
+         * Jars declared via {@code mixinProvider}; exempt from sponge-strip.
+         */
         @InputFiles
         @PathSensitive(PathSensitivity.NONE)
         ConfigurableFileCollection getMixinProviders();

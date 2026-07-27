@@ -154,7 +154,9 @@ When reobfuscating a jar, it will be replaced in publications with the obfuscate
 As published mods are using intermediary mappings, you must remap them to official mappings before being able to use them as a dependencies.  
 ModDevGradle creates configurations that will automatically remap dependencies added to them from SRG mappings to official mappings.
 
-**IMPORTANT:** These configurations are not transitive, you will have to manually add transitive dependencies of the mods you are adding.
+With the `legacyforge` plugin these configurations are not transitive, so you must manually add transitive dependencies of the mods you are adding. This is a compatibility limitation of its dependency-attribute wiring.
+
+With the isolated `mcpforge` plugin used by Forge and Cleanroom 1.12.2, these configurations are transitive. MDG resolves that graph separately from the platform and ordinary Java dependency graphs. It remaps only artifacts whose bytecode contains mapped SRG member names; neutral transitive libraries remain their original Gradle artifacts. Runtime mod discovery is also content-aware and recognizes `mcmod.info`, coremod manifest metadata, and Forge `@Mod` annotations.
 
 The following configurations are created automatically and are children of the configurations without the `mod` prefix:
 - `modImplementation`
