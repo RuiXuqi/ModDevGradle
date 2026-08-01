@@ -7,8 +7,8 @@ import org.gradle.api.Project;
  * Mirrors {@link LegacyForgeModDevPlugin}. Kept in the java8 source set so it can be loaded by the
  * bootstrap classloader before the main plugin classpath is wired up.
  */
-public class McpForgePlugin extends TrampolinePlugin<Project> {
-    public McpForgePlugin() {
+public class McpForgeModDevPlugin extends TrampolinePlugin<Project> {
+    public McpForgeModDevPlugin() {
         super("net.neoforged.moddevgradle.mcpforge.internal.McpForgeModDevPlugin");
     }
 }

@@ -1,6 +1,7 @@
 import groovy.json.JsonSlurper
 import groovy.transform.EqualsAndHashCode
 import groovy.transform.TupleConstructor
+import net.neoforged.gradleutils.PomUtilsExtension
 
 plugins {
     id 'java-gradle-plugin'
@@ -10,7 +11,7 @@ plugins {
     id 'com.gradleup.shadow' version '9.0.0-beta15'
 }
 
-group = 'net.neoforged'
+group = 'io.github.ruixuqi'
 base {
     archivesName = "moddev-gradle"
 }
@@ -154,6 +155,9 @@ java {
     withSourcesJar()
 }
 
+gradleutils.setupSigning()
+gradleutils.setupCentralPublishing()
+
 jar {
     archiveClassifier = 'slim'
     from sourceSets.java8.output
@@ -219,8 +223,15 @@ gradlePlugin {
             id = 'net.neoforged.moddev.legacyforge'
             implementationClass = 'net.neoforged.moddevgradle.boot.LegacyForgeModDevPlugin'
             displayName = "Mod Development Plugin for Legacy Forge"
-            description = "This plugin helps you create Minecraft mods using the Forge platform, from 1.12.2 up to 1.20.1"
+            description = "This plugin helps you create Minecraft mods using the Forge platform, up to 1.20.1"
             tags = ["minecraft", "neoforge", "forge", "java", "mod"]
+        }
+        mcpforge {
+            id = 'net.neoforged.moddev.mcpforge'
+            implementationClass = 'net.neoforged.moddevgradle.boot.McpForgeModDevPlugin'
+            displayName = "Mod Development Plugin for Legacy Forge 1.12.2 (MCP mappings)"
+            description = "This plugin helps you create Minecraft mods using the Forge platform for 1.12.2 (MCP mappings)."
+            tags = ["minecraft", "forge", "java", "mod", "mcp"]
         }
         repositories {
             id = 'net.neoforged.moddev.repositories'
@@ -233,15 +244,8 @@ gradlePlugin {
             id = 'net.neoforged.moddev.legacyforge.repositories'
             implementationClass = 'net.neoforged.moddevgradle.boot.LegacyRepositoriesPlugin'
             displayName = "Mod Development Repositories Plugin for Legacy Forge"
-            description = "This plugin adds the repositories needed for developing Minecraft mods using the Forge platform, from 1.12.2 up to 1.20.1. It is applied automatically by the legacyforge plugin, but can be applied manually in settings.gradle to make use of Gradle dependency management."
+            description = "This plugin adds the repositories needed for developing Minecraft mods using the Forge platform, up to 1.20.1. It is applied automatically by the legacyforge plugin, but can be applied manually in settings.gradle to make use of Gradle dependency management."
             tags = ["minecraft", "neoforge", "forge", "java", "mod"]
-        }
-        mcpforge {
-            id = 'net.neoforged.moddev.mcpforge'
-            implementationClass = 'net.neoforged.moddevgradle.boot.McpForgePlugin'
-            displayName = "Mod Development Plugin for Legacy Forge 1.12.2 (MCP)"
-            description = "This plugin helps you create Minecraft mods using the Forge platform for 1.12.2 (MCP mappings). It is the isolated home for the 1.12.2/MCP-specific toolchain, distinct from legacyforge."
-            tags = ["minecraft", "forge", "java", "mod", "1.12.2", "mcp"]
         }
     }
 }
@@ -259,6 +263,20 @@ artifacts {
 }
 
 publishing {
+    publications {
+        pluginMaven(MavenPublication) {
+            pom {
+                name = 'ModDevGradle'
+                description = 'Gradle plugin for developing Minecraft mods with the NeoForge and legacy Forge platforms.'
+                pomUtils.githubRepo(it, 'ModDevGradle')
+                pomUtils.neoForgedDeveloper(it)
+                pomUtils.license(it, PomUtilsExtension.License.LGPL_v2)
+            }
+
+            gradleutils.sign(it)
+        }
+    }
+
     repositories {
         maven(gradleutils.publishingMaven)
     }
