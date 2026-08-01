@@ -219,7 +219,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         var run = extension.getRuns().create("client");
         run.client();
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.29-legacy");
+                .getVersion().set("2.0.38-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
@@ -305,7 +305,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         project.getExtensions().getExtraProperties()
                 .set("coreModPluginPath", "cleanroomtest.CleanroomCorePlugin");
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.29-legacy");
+                .getVersion().set("2.0.38-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
@@ -324,7 +324,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         project.getDependencies().add("modRuntimeOnly", project.files(dependency));
         project.getDependencies().add("modCompileOnly", project.files(compileOnlyDependency));
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.29-legacy");
+                .getVersion().set("2.0.38-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
@@ -362,7 +362,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     @Test
     void cleanroom1122RejectsAProjectToolchainBelowJava25() {
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.29-legacy");
+                .getVersion().set("2.0.38-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(17));
 

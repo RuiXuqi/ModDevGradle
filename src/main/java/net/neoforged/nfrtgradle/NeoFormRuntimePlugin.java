@@ -14,7 +14,7 @@ public class NeoFormRuntimePlugin implements Plugin<Project> {
         var configurations = project.getConfigurations();
         var dependencyFactory = project.getDependencyFactory();
 
-        var nfrtDependency = extension.getVersion().map(version -> dependencyFactory.create("net.neoforged:neoform-runtime:" + version));
+        var nfrtDependency = extension.getVersion().map(version -> dependencyFactory.create("io.github.ruixuqi:neoform-runtime:" + version));
 
         var toolConfiguration = configurations.create("neoFormRuntimeTool", spec -> {
             spec.setDescription("The NeoFormRuntime CLI tool");

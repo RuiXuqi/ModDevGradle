@@ -3,8 +3,7 @@ plugins {
 }
 
 repositories {
-    // Temporary until the Cleanroom-compatible NFRT build is published remotely.
-    mavenLocal()
+    mavenCentral()
 }
 
 evaluationDependsOn(':cleanroom1122companion')
@@ -16,7 +15,7 @@ java {
 }
 
 neoFormRuntime {
-    version = '2.0.29-legacy'
+    version = '2.0.38-legacy'
 }
 
 def cleanroomArtifactVersion = '0.5.17-alpha'

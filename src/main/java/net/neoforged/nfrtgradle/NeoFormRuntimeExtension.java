@@ -12,7 +12,7 @@ import org.gradle.api.provider.Property;
 public abstract class NeoFormRuntimeExtension {
     public static final String NAME = "neoFormRuntime";
 
-    private static final String DEFAULT_NFRT_VERSION = "2.0.18";
+    private static final String DEFAULT_NFRT_VERSION = "2.0.38-legacy";
 
     @Inject
     public NeoFormRuntimeExtension(Project project) {
