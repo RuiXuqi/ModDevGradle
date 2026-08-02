@@ -83,6 +83,17 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                         def runtime = configurations.neoFormRuntimeDependenciesRuntimeClasspath.resolve()*.name
                         def natives = configurations.clientNativeLibraries.resolve()*.name
                         def directTextToSpeech = configurations.plainTextToSpeech.resolve()*.name
+                        def obsoleteLibraries = [
+                            'lwjgl-2.8.3.jar',
+                            'lwjgl-platform-2.8.3.jar',
+                            'lwjgl_util-2.8.3.jar',
+                            'netty-all-4.1.9.Final.jar',
+                            'oshi-core-1.1.jar',
+                            'jutils-1.0.0.jar',
+                            'patchy-1.3.9.jar',
+                            'icu4j-core-mojang-51.2.jar',
+                            'platform-3.4.0.jar'
+                        ]
                         assert bundle.contains('cleanroom-0.0.0-test-userdev.jar')
                         assert sources == ['cleanroom-0.0.0-test-sources.jar']
                         assert compile.contains('lwjglx-1.0.0.jar')
@@ -98,7 +109,8 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                         assert runtime.contains('text2speech-1.10.3.jar')
                         assert runtime.findAll { it.startsWith('text2speech-1.10.3-natives-') }.empty
                         assert runtime.contains('installer-flat-1.0.jar')
-                        assert !runtime.contains('lwjgl-2.8.3.jar')
+                        assert compile.intersect(obsoleteLibraries).empty
+                        assert runtime.intersect(obsoleteLibraries).empty
                         assert !runtime.contains('lwjgl-3.4.1.jar')
                         assert runtime.findAll { it.contains('natives-') }.toSet() == [
                             'lwjgl-3.4.1-{1}.jar',
@@ -183,7 +195,12 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                   "libraries": [
                     "example:runtime:1.0",
                     "org.lwjgl:lwjgl:3.4.1:unsafe",
-                    "org.lwjgl:lwjgl-glfw:3.4.1"
+                    "org.lwjgl:lwjgl-glfw:3.4.1",
+                    "org.lwjgl.lwjgl:lwjgl-platform:2.8.3",
+                    "net.java.jutils:jutils:1.0.0",
+                    "com.mojang:patchy:1.3.9",
+                    "net.java.dev.jna:platform:3.4.0",
+                    "com.cleanroommc:lwjglx:1.0.0"
                   ],
                   "spec": %d
                 }
@@ -208,6 +225,16 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                   },
                   {"name": "org.lwjgl:lwjgl:3.4.1-unsafe"},
                   {"name": "org.lwjgl:lwjgl-glfw:3.4.1"},
+                  {"name": "org.lwjgl.lwjgl:lwjgl:2.8.3"},
+                  {"name": "org.lwjgl.lwjgl:lwjgl-platform:2.8.3"},
+                  {"name": "org.lwjgl.lwjgl:lwjgl_util:2.8.3"},
+                  {"name": "io.netty:netty-all:4.1.9.Final"},
+                  {"name": "oshi-project:oshi-core:1.1"},
+                  {"name": "net.java.jutils:jutils:1.0.0"},
+                  {"name": "com.mojang:patchy:1.3.9"},
+                  {"name": "com.ibm.icu:icu4j-core-mojang:51.2"},
+                  {"name": "net.java.dev.jna:platform:3.4.0"},
+                  {"name": "com.cleanroommc:lwjglx:1.0.0"},
                   %s
                 ]}
                 """.formatted(String.join(",\n", nativeLibraries)));
@@ -217,15 +244,30 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
         writeClassifierJar(repository, "com.mojang", "text2speech", "1.10.3", "natives-windows");
         writeClassifierJar(repository, "com.mojang", "text2speech", "1.10.3", "natives-linux");
         writeClassifierJar(repository, "com.mojang", "text2speech", "1.10.3", "natives-macos");
-        writeModuleWithDependency(
+        writeModuleWithDependencies(
                 repository,
                 "example",
                 "installer-flat",
                 "1.0",
-                "org.lwjgl.lwjgl",
-                "lwjgl",
-                "2.8.3");
+                List.of(
+                        "org.lwjgl.lwjgl:lwjgl:2.8.3",
+                        "org.lwjgl.lwjgl:lwjgl-platform:2.8.3",
+                        "org.lwjgl.lwjgl:lwjgl_util:2.8.3",
+                        "io.netty:netty-all:4.1.9.Final",
+                        "oshi-project:oshi-core:1.1",
+                        "net.java.jutils:jutils:1.0.0",
+                        "com.mojang:patchy:1.3.9",
+                        "com.ibm.icu:icu4j-core-mojang:51.2",
+                        "net.java.dev.jna:platform:3.4.0"));
         writeSimpleModule(repository, "org.lwjgl.lwjgl", "lwjgl", "2.8.3");
+        writeSimpleModule(repository, "org.lwjgl.lwjgl", "lwjgl-platform", "2.8.3");
+        writeSimpleModule(repository, "org.lwjgl.lwjgl", "lwjgl_util", "2.8.3");
+        writeSimpleModule(repository, "io.netty", "netty-all", "4.1.9.Final");
+        writeSimpleModule(repository, "oshi-project", "oshi-core", "1.1");
+        writeSimpleModule(repository, "net.java.jutils", "jutils", "1.0.0");
+        writeSimpleModule(repository, "com.mojang", "patchy", "1.3.9");
+        writeSimpleModule(repository, "com.ibm.icu", "icu4j-core-mojang", "51.2");
+        writeSimpleModule(repository, "net.java.dev.jna", "platform", "3.4.0");
         writeSimpleModule(repository, "com.cleanroommc", "lwjglx", "1.0.0");
         writeLwjglModule(repository, "lwjgl", true);
         writeLwjglModule(repository, "lwjgl-glfw", false);
@@ -296,26 +338,30 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                 "native");
     }
 
-    private void writeModuleWithDependency(
+    private void writeModuleWithDependencies(
             Path repository,
             String group,
             String name,
             String version,
-            String dependencyGroup,
-            String dependencyName,
-            String dependencyVersion) throws IOException {
+            List<String> dependencies) throws IOException {
         var moduleDir = repository.resolve(group.replace('.', '/') + "/" + name + "/" + version);
+        var dependencyXml = dependencies.stream()
+                .map(dependency -> dependency.split(":"))
+                .map(parts -> """
+                        <dependency>
+                          <groupId>%s</groupId><artifactId>%s</artifactId><version>%s</version>
+                        </dependency>
+                        """.formatted(parts[0], parts[1], parts[2]))
+                .collect(java.util.stream.Collectors.joining());
         writeText(moduleDir.resolve(name + "-" + version + ".pom"), """
                 <project xmlns="http://maven.apache.org/POM/4.0.0">
                   <modelVersion>4.0.0</modelVersion>
                   <groupId>%s</groupId><artifactId>%s</artifactId><version>%s</version>
                   <dependencies>
-                    <dependency>
-                      <groupId>%s</groupId><artifactId>%s</artifactId><version>%s</version>
-                    </dependency>
+                    %s
                   </dependencies>
                 </project>
-                """.formatted(group, name, version, dependencyGroup, dependencyName, dependencyVersion));
+                """.formatted(group, name, version, dependencyXml));
         writeJar(moduleDir.resolve(name + "-" + version + ".jar"));
     }
 

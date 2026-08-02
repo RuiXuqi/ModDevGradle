@@ -10,13 +10,17 @@ import org.gradle.api.artifacts.ModuleDependency;
 
 /** Selects Cleanroom normal libraries and one native variant for each LWJGL module. */
 final class CleanroomRuntimeLibrarySelector {
+    private static final ModuleKey LWJGLX = new ModuleKey("com.cleanroommc", "lwjglx");
     private static final Set<ModuleKey> OBSOLETE_MODULES = Set.of(
             new ModuleKey("org.lwjgl.lwjgl", "lwjgl"),
             new ModuleKey("org.lwjgl.lwjgl", "lwjgl-platform"),
             new ModuleKey("org.lwjgl.lwjgl", "lwjgl_util"),
             new ModuleKey("io.netty", "netty-all"),
             new ModuleKey("oshi-project", "oshi-core"),
-            new ModuleKey("com.ibm.icu", "icu4j-core-mojang"));
+            new ModuleKey("net.java.jutils", "jutils"),
+            new ModuleKey("com.mojang", "patchy"),
+            new ModuleKey("com.ibm.icu", "icu4j-core-mojang"),
+            new ModuleKey("net.java.dev.jna", "platform"));
 
     private CleanroomRuntimeLibrarySelector() {}
 
@@ -26,6 +30,7 @@ final class CleanroomRuntimeLibrarySelector {
             NativePlatform platform) {
         var userdevArtifacts = userdev.libraries().stream()
                 .map(CleanroomRuntimeLibrarySelector::parse)
+                .filter(artifact -> !isRuntimeExcluded(artifact))
                 .toList();
         var userdevModules = userdevArtifacts.stream()
                 .map(CleanroomRuntimeLibrarySelector::moduleKey)
@@ -69,7 +74,7 @@ final class CleanroomRuntimeLibrarySelector {
                 .filter(candidate -> candidate.artifact().classifier() == null)
                 .filter(candidate -> candidate.allowed(platform))
                 .filter(candidate -> !userdevModules.contains(moduleKey(candidate.artifact())))
-                .filter(candidate -> !isObsolete(candidate.artifact()))
+                .filter(candidate -> !isRuntimeExcluded(candidate.artifact()))
                 .filter(candidate -> !(candidate.artifact().group().equals("com.cleanroommc")
                         && candidate.artifact().name().equals("cleanroom")))
                 .map(candidate -> candidate.artifact().moduleNotation())
@@ -79,7 +84,7 @@ final class CleanroomRuntimeLibrarySelector {
         installerCandidates.stream()
                 .filter(candidate -> candidate.allowed(platform))
                 .filter(candidate -> CleanroomNativeMetadataRule.supports(candidate.artifact()))
-                .filter(candidate -> !isObsolete(candidate.artifact()))
+                .filter(candidate -> !isRuntimeExcluded(candidate.artifact()))
                 .filter(candidate -> !(candidate.artifact().group().equals("com.cleanroommc")
                         && candidate.artifact().name().equals("cleanroom")))
                 .map(candidate -> candidate.mappedNative(platform))
@@ -97,6 +102,10 @@ final class CleanroomRuntimeLibrarySelector {
 
     private static boolean isObsolete(CleanroomMetadata.Artifact artifact) {
         return OBSOLETE_MODULES.contains(moduleKey(artifact));
+    }
+
+    private static boolean isRuntimeExcluded(CleanroomMetadata.Artifact artifact) {
+        return isObsolete(artifact) || LWJGLX.equals(moduleKey(artifact));
     }
 
     static void excludeObsoleteTransitives(ModuleDependency dependency) {

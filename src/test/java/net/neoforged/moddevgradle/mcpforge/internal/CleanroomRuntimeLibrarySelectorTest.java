@@ -53,13 +53,28 @@ class CleanroomRuntimeLibrarySelectorTest {
                 "example:cleanroom:1:universal",
                 "example:cleanroom:1:sources",
                 List.of(),
-                List.of("example:modern:2"),
+                List.of(
+                        "example:modern:2",
+                        "org.lwjgl.lwjgl:lwjgl-platform:2.8.3",
+                        "net.java.jutils:jutils:1.0.0",
+                        "com.mojang:patchy:1.3.9",
+                        "net.java.dev.jna:platform:3.4.0",
+                        "com.cleanroommc:lwjglx:1.0.0"),
                 2);
         var installer = new CleanroomMetadata.Installer(List.of(
                 library("example:modern:1"),
                 library("com.mojang:authlib:1.5.25"),
                 library("com.paulscode:librarylwjglopenal:20100824"),
                 library("org.lwjgl.lwjgl:lwjgl:2.8.3"),
+                library("org.lwjgl.lwjgl:lwjgl-platform:2.8.3"),
+                library("org.lwjgl.lwjgl:lwjgl_util:2.8.3"),
+                library("io.netty:netty-all:4.1.9.Final"),
+                library("oshi-project:oshi-core:1.1"),
+                library("net.java.jutils:jutils:1.0.0"),
+                library("com.mojang:patchy:1.3.9"),
+                library("com.ibm.icu:icu4j-core-mojang:51.2"),
+                library("net.java.dev.jna:platform:3.4.0"),
+                library("com.cleanroommc:lwjglx:1.0.0"),
                 library("com.cleanroommc:cleanroom:0.5.17-alpha"),
                 new CleanroomMetadata.InstallerLibrary(
                         "example:not-arm-mac:1",
@@ -85,8 +100,19 @@ class CleanroomRuntimeLibrarySelectorTest {
                         "com.mojang:authlib:1.5.25",
                         "com.paulscode:librarylwjglopenal:20100824",
                         "example:arm-mac:1")
-                .noneMatch(library -> library.startsWith("org.lwjgl.lwjgl:"))
+                .noneMatch(CleanroomRuntimeLibrarySelectorTest::isRuntimeExcludedLibrary)
                 .noneMatch(library -> library.startsWith("com.cleanroommc:cleanroom:"));
+    }
+
+    private static boolean isRuntimeExcludedLibrary(String notation) {
+        return notation.startsWith("org.lwjgl.lwjgl:")
+                || notation.startsWith("io.netty:netty-all:")
+                || notation.startsWith("oshi-project:oshi-core:")
+                || notation.startsWith("net.java.jutils:jutils:")
+                || notation.startsWith("com.mojang:patchy:")
+                || notation.startsWith("com.ibm.icu:icu4j-core-mojang:")
+                || notation.startsWith("net.java.dev.jna:platform:")
+                || notation.startsWith("com.cleanroommc:lwjglx:");
     }
 
     @Test
