@@ -624,6 +624,7 @@ public class ModDevRunWorkflow {
             }
             task.getAssetProperties().set(assetPropertiesFile);
             task.getGameLogLevel().set(Level.INFO);
+            task.getVersionCapabilities().set(versionCapabilities);
         });
 
         // Ensure the test files are written on sync so that users who use IDE-only tests can run them

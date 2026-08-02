@@ -63,7 +63,52 @@ final class RunUtils {
         }));
     }
 
-    public static void writeLog4j2Configuration(Level rootLevel, Path destination) throws IOException {
+    public static void writeLogConfiguration(Log4jConfigurationVersion version, Level rootLevel, Path destination) throws IOException {
+        switch (version) {
+            case LOG4J -> writeLog4jConfiguration(rootLevel, destination);
+            case LOG4J2 -> writeLog4j2Configuration(rootLevel, destination);
+        }
+    }
+
+    private static void writeLog4jConfiguration(Level rootLevel, Path destination) throws IOException {
+        Files.writeString(destination, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <Configuration status="warn">
+                    <Appenders>
+                        <Console name="Console" target="SYSTEM_OUT">
+                            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level] [%logger]: %msg%n"/>
+                        </Console>
+                        <RollingRandomAccessFile name="File" fileName="logs/latest.log" filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">
+                            <PatternLayout pattern="[%d{ddMMMyyyy HH:mm:ss.SSS}] [%t/%level] [%logger]: %msg%n%xEx"/>
+                            <Policies>
+                                <TimeBasedTriggeringPolicy/>
+                                <OnStartupTriggeringPolicy/>
+                            </Policies>
+                            <DefaultRolloverStrategy max="99" fileIndex="min"/>
+                        </RollingRandomAccessFile>
+                        <RollingRandomAccessFile name="DebugFile" fileName="logs/debug.log" filePattern="logs/debug-%i.log.gz">
+                            <PatternLayout pattern="[%d{ddMMMyyyy HH:mm:ss.SSS}] [%t/%level] [%logger]: %msg%n%xEx"/>
+                            <Policies>
+                                <OnStartupTriggeringPolicy/>
+                                <SizeBasedTriggeringPolicy size="200MB"/>
+                            </Policies>
+                            <DefaultRolloverStrategy max="5" fileIndex="min"/>
+                        </RollingRandomAccessFile>
+                    </Appenders>
+                    <Loggers>
+                        <Logger level="info" name="com.mojang"/>
+                        <Logger level="info" name="net.minecraft"/>
+                        <Root level="$ROOTLEVEL$">
+                            <AppenderRef ref="Console"/>
+                            <AppenderRef ref="File" level="info"/>
+                            <AppenderRef ref="DebugFile"/>
+                        </Root>
+                    </Loggers>
+                </Configuration>
+                """.replace("$ROOTLEVEL$", rootLevel.name()));
+    }
+
+    private static void writeLog4j2Configuration(Level rootLevel, Path destination) throws IOException {
         Files.writeString(destination, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <Configuration status="warn" shutdownHook="disable">

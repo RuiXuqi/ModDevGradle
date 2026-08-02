@@ -254,7 +254,7 @@ public abstract class RunModel implements Named, Dependencies {
     public abstract Property<Level> getLogLevel();
 
     /**
-     * Overrides the {@code log4j2.xml} configuration file.
+     * Overrides the generated Log4j configuration file.
      * If unset, MDG will use a default configuration file with the chosen {@link #getLogLevel() log level}.
      */
     public abstract RegularFileProperty getLoggingConfigFile();

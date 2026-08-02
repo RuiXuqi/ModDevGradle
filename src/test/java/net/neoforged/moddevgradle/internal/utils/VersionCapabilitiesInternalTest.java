@@ -3,11 +3,26 @@ package net.neoforged.moddevgradle.internal.utils;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import net.neoforged.moddevgradle.internal.Log4jConfigurationVersion;
 import net.neoforged.moddevgradle.internal.generated.MinecraftVersionList;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 public class VersionCapabilitiesInternalTest {
+    @ParameterizedTest
+    @CsvSource({
+            "1.7.10,LOG4J",
+            "21w20a,LOG4J",
+            "21w19a,LOG4J",
+            "1.16.5,LOG4J",
+            "1.17-pre1,LOG4J2",
+            "1.17,LOG4J2",
+    })
+    public void testLog4jConfigurationVersion(String minecraftVersion, Log4jConfigurationVersion version) {
+        assertThat(VersionCapabilitiesInternal.ofMinecraftVersion(minecraftVersion).log4jConfigurationVersion())
+                .isEqualTo(version);
+    }
+
     @ParameterizedTest()
     @CsvSource({
             "1.21.4,21",

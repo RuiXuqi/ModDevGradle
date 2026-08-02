@@ -3,6 +3,7 @@ package net.neoforged.moddevgradle.internal.utils;
 import java.io.Serializable;
 import java.util.regex.Pattern;
 import net.neoforged.moddevgradle.dsl.VersionCapabilities;
+import net.neoforged.moddevgradle.internal.Log4jConfigurationVersion;
 import net.neoforged.moddevgradle.internal.generated.MinecraftVersionList;
 import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
@@ -13,13 +14,16 @@ import org.jetbrains.annotations.Nullable;
  *
  * @param minecraftVersion            The Minecraft version.
  * @param javaVersion                 Which Java version Vanilla uses to compile and run.
+ * @param log4jConfigurationVersion   The Log4j configuration generation and system-property version.
  * @param splitDataRuns               Whether Vanilla has separate main classes for generating client and server data.
  * @param testFixtures                If the NeoForge version for this Minecraft version supports test fixtures.
  * @param needsNeoForgeInMinecraftJar The FML version shipped by NeoForge in this Minecraft version requires NeoForge
  *                                    classes to be merged into the Minecraft jar to work.
  */
-public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersion, boolean splitDataRuns,
-        boolean testFixtures, boolean modLocatorRework, boolean legacyClasspath, boolean needsNeoForgeInMinecraftJar) implements VersionCapabilities, Serializable {
+public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersion,
+        Log4jConfigurationVersion log4jConfigurationVersion, boolean splitDataRuns,
+        boolean testFixtures, boolean modLocatorRework, boolean legacyClasspath,
+        boolean needsNeoForgeInMinecraftJar) implements VersionCapabilities, Serializable {
 
     private static final Logger LOG = Logging.getLogger(VersionCapabilitiesInternal.class);
 
@@ -36,6 +40,7 @@ public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersi
     private static final int MC_24W14A_INDEX = getReferenceVersionIndex("24w14a");
     private static final int MC_1_20_4_INDEX = getReferenceVersionIndex("1.20.4");
     private static final int MC_1_18_PRE2_INDEX = getReferenceVersionIndex("1.18-pre2");
+    private static final int MC_1_17_PRE1_INDEX = getReferenceVersionIndex("1.17-pre1");
     private static final int MC_21W19A_INDEX = getReferenceVersionIndex("21w19a");
 
     private static final VersionCapabilitiesInternal LATEST = ofVersionIndex(0);
@@ -60,13 +65,21 @@ public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersi
 
     public static VersionCapabilitiesInternal ofVersionIndex(int versionIndex, String minecraftVersion) {
         var javaVersion = getJavaVersion(versionIndex);
+        var log4jConfigurationVersion = getLog4jConfigurationVersion(versionIndex);
         var splitData = hasSplitDataEntrypoints(versionIndex);
         var testFixtures = hasTestFixtures(versionIndex);
         var modLocatorRework = hasModLocatorRework(versionIndex);
         var legacyClasspath = hasLegacyClasspath(versionIndex);
         var needsNeoForgeInMinecraftJar = needsNeoForgeInMinecraftJar(versionIndex);
 
-        return new VersionCapabilitiesInternal(minecraftVersion, javaVersion, splitData, testFixtures, modLocatorRework, legacyClasspath, needsNeoForgeInMinecraftJar);
+        return new VersionCapabilitiesInternal(minecraftVersion, javaVersion, log4jConfigurationVersion, splitData,
+                testFixtures, modLocatorRework, legacyClasspath, needsNeoForgeInMinecraftJar);
+    }
+
+    static Log4jConfigurationVersion getLog4jConfigurationVersion(int versionIndex) {
+        return versionIndex <= MC_1_17_PRE1_INDEX
+                ? Log4jConfigurationVersion.LOG4J2
+                : Log4jConfigurationVersion.LOG4J;
     }
 
     static int getJavaVersion(int versionIndex) {
@@ -207,6 +220,7 @@ public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersi
         return new VersionCapabilitiesInternal(
                 minecraftVersion,
                 javaVersion,
+                log4jConfigurationVersion,
                 splitDataRuns,
                 testFixtures,
                 modLocatorRework,

@@ -55,15 +55,15 @@ abstract class PrepareRunOrTest extends DefaultTask {
     public abstract RegularFileProperty getProgramArgsFile();
 
     /**
-     * A file to use for the {@code log4j2.xml} config file that will be written.
-     * If absent, the standard log4j2.xml file produced by {@link RunUtils#writeLog4j2Configuration} will be used.
+     * A file to use for the Log4j configuration file that will be written.
+     * If absent, the standard configuration produced by {@link RunUtils#writeLogConfiguration} will be used.
      */
     @InputFile
     @Optional
     public abstract RegularFileProperty getLog4jConfigFileOverride();
 
     /**
-     * Where the {@code log4j2.xml} config file will be written.
+     * Where the Log4j configuration file will be written.
      */
     @OutputFile
     @Optional
@@ -240,12 +240,15 @@ abstract class PrepareRunOrTest extends DefaultTask {
 
         if (getLog4jConfigFile().isPresent()) {
             var log4jConfigFile = getLog4jConfigFile().get().getAsFile();
+            var log4jConfigurationVersion = getVersionCapabilities()
+                    .getOrElse(VersionCapabilitiesInternal.latest())
+                    .log4jConfigurationVersion();
             if (getLog4jConfigFileOverride().isPresent()) {
                 Files.copy(getLog4jConfigFileOverride().get().getAsFile().toPath(), log4jConfigFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             } else {
-                RunUtils.writeLog4j2Configuration(getGameLogLevel().get(), log4jConfigFile.toPath());
+                RunUtils.writeLogConfiguration(log4jConfigurationVersion, getGameLogLevel().get(), log4jConfigFile.toPath());
             }
-            lines.add(RunUtils.escapeJvmArg("-Dlog4j2.configurationFile=" + log4jConfigFile.getAbsolutePath()));
+            lines.add(RunUtils.escapeJvmArg("-D" + log4jConfigurationVersion.configurationFileProperty() + "=" + log4jConfigFile.getAbsolutePath()));
         }
 
         for (var prop : runConfig.props().entrySet()) {
