@@ -219,7 +219,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         var run = extension.getRuns().create("client");
         run.client();
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.38-legacy");
+                .getVersion().set("2.0.39-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
@@ -305,7 +305,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         project.getExtensions().getExtraProperties()
                 .set("coreModPluginPath", "cleanroomtest.CleanroomCorePlugin");
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.38-legacy");
+                .getVersion().set("2.0.39-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
