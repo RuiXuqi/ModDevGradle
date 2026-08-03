@@ -61,7 +61,7 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                     toolchain.languageVersion = JavaLanguageVersion.of(25)
                 }
 
-                neoFormRuntime.version = '2.0.39-legacy'
+                neoFormRuntime.version = '2.0.40-legacy'
 
                 mcpForge {
                     enable {
@@ -148,7 +148,7 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                     maven { url = uri('{0}') }
                 }
                 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
-                neoFormRuntime.version = '2.0.39-legacy'
+                neoFormRuntime.version = '2.0.40-legacy'
                 mcpForge {
                     enable {
                         cleanroomVersion = '0.0.0-test'
