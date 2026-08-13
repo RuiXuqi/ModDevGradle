@@ -18,8 +18,8 @@ neoFormRuntime {
     version = '2.0.40-legacy'
 }
 
-def cleanroomArtifactVersion = '0.5.17-alpha'
-def cleanroomMixinVersion = '0.20.12+mixin.0.8.7'
+def cleanroomArtifactVersion = '0.6.10-alpha'
+def cleanroomMixinVersion = '0.20.13+mixin.0.8.7'
 def coreModPluginClass = 'cleanroomtest.coremod.CleanroomCorePlugin'
 def dependencyCoreModPluginClass = 'cleanroomtest.coremod.CleanroomDependencyCorePlugin'
 def mixinConfigName = 'mixins.cleanroomtest.json'

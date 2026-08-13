@@ -36,7 +36,7 @@ class CleanroomRuntimeLibrarySelectorTest {
                 installer,
                 NativePlatform.from(osName, osArch));
 
-        assertThat(selection.normalLibraries()).isEmpty();
+        assertThat(selection.runtimeNormalLibraries()).isEmpty();
         assertThat(selection.nativeLibraries())
                 .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::baseNotation)
                 .containsExactlyInAnyOrder("org.lwjgl:lwjgl:3.4.1", "org.lwjgl:lwjgl-glfw:3.4.1");
@@ -94,7 +94,7 @@ class CleanroomRuntimeLibrarySelectorTest {
                 installer,
                 NativePlatform.from("Mac OS X", "aarch64"));
 
-        assertThat(selection.normalLibraries())
+        assertThat(selection.runtimeNormalLibraries())
                 .containsExactlyInAnyOrder(
                         "example:modern:2",
                         "com.mojang:authlib:1.5.25",
@@ -139,7 +139,7 @@ class CleanroomRuntimeLibrarySelectorTest {
                 installer,
                 NativePlatform.from("Windows 11", "amd64"));
 
-        assertThat(selection.normalLibraries())
+        assertThat(selection.runtimeNormalLibraries())
                 .containsExactly("com.mojang:text2speech:1.10.3");
         assertThat(selection.extractedNativeLibraries())
                 .containsExactly(new CleanroomRuntimeLibrarySelector.ExtractedNativeDependency(
@@ -182,7 +182,7 @@ class CleanroomRuntimeLibrarySelectorTest {
                 installer,
                 NativePlatform.from("Linux", "amd64"));
 
-        assertThat(selection.normalLibraries()).containsExactly("com.mojang:text2speech:1.10.3");
+        assertThat(selection.runtimeNormalLibraries()).containsExactly("com.mojang:text2speech:1.10.3");
         assertThat(selection.extractedNativeLibraries()).isEmpty();
     }
 
@@ -204,7 +204,7 @@ class CleanroomRuntimeLibrarySelectorTest {
                 installer,
                 NativePlatform.from("Linux", "amd64"));
 
-        assertThat(selection.normalLibraries()).isEmpty();
+        assertThat(selection.runtimeNormalLibraries()).isEmpty();
         assertThat(selection.extractedNativeLibraries()).isEmpty();
     }
 
@@ -222,7 +222,7 @@ class CleanroomRuntimeLibrarySelectorTest {
                 installer,
                 NativePlatform.from("Mac OS X", "amd64"));
 
-        assertThat(selection.normalLibraries()).containsExactly("ca.weblite:java-objc-bridge:1.0.0");
+        assertThat(selection.runtimeNormalLibraries()).containsExactly("ca.weblite:java-objc-bridge:1.0.0");
         assertThat(selection.extractedNativeLibraries()).isEmpty();
     }
 
@@ -284,6 +284,28 @@ class CleanroomRuntimeLibrarySelectorTest {
     }
 
     @Test
+    void keepsLwjglxxAtRuntimeAndReplacesItWithLwjglxForCompilation() {
+        var userdev = new CleanroomMetadata.Userdev(
+                true,
+                "example:mcp:1",
+                "example:cleanroom:1:universal",
+                "example:cleanroom:1:sources",
+                List.of(),
+                List.of("example:runtime:1", "com.cleanroommc:lwjglxx:1.1.21"),
+                2);
+
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+                userdev,
+                new CleanroomMetadata.Installer(List.of()),
+                NativePlatform.from("Windows", "amd64"));
+
+        assertThat(selection.runtimeNormalLibraries())
+                .containsExactly("example:runtime:1", "com.cleanroommc:lwjglxx:1.1.21");
+        assertThat(selection.compileNormalLibraries())
+                .containsExactly("example:runtime:1", "com.cleanroommc:lwjglx:1.0.0");
+    }
+
+    @Test
     void separatesNativeVariantDependenciesFromNormalRuntimeLibraries() {
         var userdev = new CleanroomMetadata.Userdev(
                 true,
@@ -300,7 +322,9 @@ class CleanroomRuntimeLibrarySelectorTest {
                 installer,
                 NativePlatform.from("Windows", "amd64"));
 
-        assertThat(selection.normalLibraries()).containsExactly("example:runtime:1");
+        assertThat(selection.runtimeNormalLibraries()).containsExactly("example:runtime:1");
+        assertThat(selection.compileNormalLibraries())
+                .containsExactly("example:runtime:1", "com.cleanroommc:lwjglx:1.0.0");
         assertThat(selection.nativeLibraries())
                 .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::baseNotation)
                 .containsExactlyInAnyOrder("org.lwjgl:lwjgl:3.4.1", "org.lwjgl:lwjgl-glfw:3.4.1");

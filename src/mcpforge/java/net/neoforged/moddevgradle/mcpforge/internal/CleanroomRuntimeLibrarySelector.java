@@ -10,7 +10,9 @@ import org.gradle.api.artifacts.ModuleDependency;
 
 /** Selects Cleanroom normal libraries and one native variant for each LWJGL module. */
 final class CleanroomRuntimeLibrarySelector {
+    private static final String LWJGLX_COMPATIBILITY = "com.cleanroommc:lwjglx:1.0.0";
     private static final ModuleKey LWJGLX = new ModuleKey("com.cleanroommc", "lwjglx");
+    private static final ModuleKey LWJGLXX = new ModuleKey("com.cleanroommc", "lwjglxx");
     private static final Set<ModuleKey> OBSOLETE_MODULES = Set.of(
             new ModuleKey("org.lwjgl.lwjgl", "lwjgl"),
             new ModuleKey("org.lwjgl.lwjgl", "lwjgl-platform"),
@@ -65,11 +67,10 @@ final class CleanroomRuntimeLibrarySelector {
                     nativeArtifact.classifier()));
         }
 
-        var normalLibraries = new LinkedHashSet<String>();
+        var normalArtifacts = new LinkedHashSet<CleanroomMetadata.Artifact>();
         userdevArtifacts.stream()
                 .filter(artifact -> !artifact.group().equals("org.lwjgl"))
-                .map(CleanroomMetadata.Artifact::moduleNotation)
-                .forEach(normalLibraries::add);
+                .forEach(normalArtifacts::add);
         installerCandidates.stream()
                 .filter(candidate -> candidate.artifact().classifier() == null)
                 .filter(candidate -> candidate.allowed(platform))
@@ -77,8 +78,16 @@ final class CleanroomRuntimeLibrarySelector {
                 .filter(candidate -> !isRuntimeExcluded(candidate.artifact()))
                 .filter(candidate -> !(candidate.artifact().group().equals("com.cleanroommc")
                         && candidate.artifact().name().equals("cleanroom")))
-                .map(candidate -> candidate.artifact().moduleNotation())
-                .forEach(normalLibraries::add);
+                .map(InstallerCandidate::artifact)
+                .forEach(normalArtifacts::add);
+        var runtimeNormalLibraries = normalArtifacts.stream()
+                .map(CleanroomMetadata.Artifact::moduleNotation)
+                .toList();
+        var compileNormalLibraries = normalArtifacts.stream()
+                .filter(artifact -> !LWJGLXX.equals(moduleKey(artifact)))
+                .map(CleanroomMetadata.Artifact::moduleNotation)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        compileNormalLibraries.add(LWJGLX_COMPATIBILITY);
 
         var extractedNativeLibraries = new LinkedHashSet<ExtractedNativeDependency>();
         installerCandidates.stream()
@@ -95,7 +104,8 @@ final class CleanroomRuntimeLibrarySelector {
                 .forEach(extractedNativeLibraries::add);
 
         return new RuntimeSelection(
-                List.copyOf(normalLibraries),
+                runtimeNormalLibraries,
+                List.copyOf(compileNormalLibraries),
                 List.copyOf(extractedNativeLibraries),
                 List.copyOf(nativeLibraries));
     }
@@ -163,11 +173,13 @@ final class CleanroomRuntimeLibrarySelector {
     }
 
     record RuntimeSelection(
-            List<String> normalLibraries,
+            List<String> runtimeNormalLibraries,
+            List<String> compileNormalLibraries,
             List<ExtractedNativeDependency> extractedNativeLibraries,
             List<NativeDependency> nativeLibraries) {
         RuntimeSelection {
-            normalLibraries = List.copyOf(normalLibraries);
+            runtimeNormalLibraries = List.copyOf(runtimeNormalLibraries);
+            compileNormalLibraries = List.copyOf(compileNormalLibraries);
             extractedNativeLibraries = List.copyOf(extractedNativeLibraries);
             nativeLibraries = List.copyOf(nativeLibraries);
         }

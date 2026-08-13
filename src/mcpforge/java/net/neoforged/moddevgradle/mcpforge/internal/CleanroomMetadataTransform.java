@@ -66,12 +66,11 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
             variant.withCapabilities(capabilities -> capabilities.addCapability("net.neoforged", "neoforge-moddev-config", id.getVersion()));
         });
 
-        var runtimeSelection = CleanroomRuntimeLibrarySelector.selectRuntime(userdev, installer, platform);
-        Action<DirectDependenciesMetadata> runtimeDependencies = dependencies -> addSelectedLibraries(dependencies, runtimeSelection, true);
-        Action<DirectDependenciesMetadata> compileDependencies = dependencies -> {
-            addSelectedLibraries(dependencies, runtimeSelection, false);
-            dependencies.add("com.cleanroommc:lwjglx:1.0.0");
-        };
+        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(userdev, installer, platform);
+        Action<DirectDependenciesMetadata> runtimeDependencies = dependencies -> addSelectedLibraries(
+                dependencies, selection.runtimeNormalLibraries(), selection.nativeLibraries(), true);
+        Action<DirectDependenciesMetadata> compileDependencies = dependencies -> addSelectedLibraries(
+                dependencies, selection.compileNormalLibraries(), selection.nativeLibraries(), false);
 
         details.addVariant("modDevBundle", variant -> {
             variant.withFiles(files -> files.addFile(userdevJarName, userdevJarName));
@@ -85,7 +84,7 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
 
         addLibraryVariant(details, "modDevApiElements", Usage.JAVA_API, compileDependencies, id.getVersion(), false);
         addLibraryVariant(details, "modDevRuntimeElements", Usage.JAVA_RUNTIME, runtimeDependencies, id.getVersion(), true);
-        addNativeLibrariesVariant(details, runtimeSelection, id.getVersion());
+        addNativeLibrariesVariant(details, selection, id.getVersion());
 
         details.addVariant("universalJar", variant -> {
             variant.attributes(attributes -> {
@@ -121,12 +120,13 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
 
     private static void addSelectedLibraries(
             DirectDependenciesMetadata dependencies,
-            CleanroomRuntimeLibrarySelector.RuntimeSelection selection,
+            Iterable<String> normalLibraries,
+            Iterable<CleanroomRuntimeLibrarySelector.NativeDependency> nativeLibraries,
             boolean includeNatives) {
-        for (var library : selection.normalLibraries()) {
+        for (var library : normalLibraries) {
             dependencies.add(library);
         }
-        for (var nativeLibrary : selection.nativeLibraries()) {
+        for (var nativeLibrary : nativeLibraries) {
             addLwjglDependency(dependencies, nativeLibrary, includeNatives);
         }
     }

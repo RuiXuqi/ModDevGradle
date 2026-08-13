@@ -97,6 +97,7 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                         assert bundle.contains('cleanroom-0.0.0-test-userdev.jar')
                         assert sources == ['cleanroom-0.0.0-test-sources.jar']
                         assert compile.contains('lwjglx-1.0.0.jar')
+                        assert !compile.contains('lwjglxx-1.1.21.jar')
                         assert compile.contains('lwjgl-3.4.1-unsafe.jar')
                         assert compile.contains('lwjgl-glfw-3.4.1.jar')
                         assert compile.contains('text2speech-1.10.3.jar')
@@ -104,6 +105,7 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                         assert !compile.contains('lwjgl-3.4.1.jar')
                         assert compile.findAll { it.contains('natives-') }.empty
                         assert runtime.contains('cleanroom-0.0.0-test-universal.jar')
+                        assert runtime.contains('lwjglxx-1.1.21.jar')
                         assert runtime.contains('lwjgl-3.4.1-unsafe.jar')
                         assert runtime.contains('lwjgl-glfw-3.4.1.jar')
                         assert runtime.contains('text2speech-1.10.3.jar')
@@ -200,7 +202,8 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
                     "net.java.jutils:jutils:1.0.0",
                     "com.mojang:patchy:1.3.9",
                     "net.java.dev.jna:platform:3.4.0",
-                    "com.cleanroommc:lwjglx:1.0.0"
+                    "com.cleanroommc:lwjglx:1.0.0",
+                    "com.cleanroommc:lwjglxx:1.1.21"
                   ],
                   "spec": %d
                 }
@@ -269,6 +272,7 @@ class CleanroomMetadataFunctionalTest extends AbstractFunctionalTest {
         writeSimpleModule(repository, "com.ibm.icu", "icu4j-core-mojang", "51.2");
         writeSimpleModule(repository, "net.java.dev.jna", "platform", "3.4.0");
         writeSimpleModule(repository, "com.cleanroommc", "lwjglx", "1.0.0");
+        writeSimpleModule(repository, "com.cleanroommc", "lwjglxx", "1.1.21");
         writeLwjglModule(repository, "lwjgl", true);
         writeLwjglModule(repository, "lwjgl-glfw", false);
         var mcpDir = repository.resolve("de/oceanlabs/mcp/mcp_config/1.12.2-test");
