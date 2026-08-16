@@ -196,6 +196,9 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
                 ? discoverableRuntimeMods(project)
                 : project.files();
         var mixin = ExtensionUtils.getExtension(project, MIXIN_EXTENSION, MixinExtension.class);
+        if (profile.kind() == ResolvedMcpPlatform.Kind.CLEANROOM) {
+            mixin.enableMixinManifest();
+        }
         project.getExtensions().add(
                 McpToolchainHooks.EXTENSION_NAME,
                 new McpHooks(profile, automaticCoremods, runtimeModClasspath, mixin.getEarlyRunClasspath()));

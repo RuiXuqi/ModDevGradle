@@ -232,6 +232,23 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
+    void forgeDoesNotWriteMixinConfigsToJarManifest() throws IOException {
+        enableForge1122();
+        var mixin = ExtensionUtils.getExtension(project, McpForgeModDevPlugin.MIXIN_EXTENSION, MixinExtension.class);
+        mixin.config("mixins.example.json");
+
+        var manifestFile = project.file("MANIFEST.MF");
+        project.getTasks()
+                .named("jar", org.gradle.jvm.tasks.Jar.class)
+                .get()
+                .getManifest()
+                .writeTo(manifestFile);
+        try (var input = Files.newInputStream(manifestFile.toPath())) {
+            assertThat(new Manifest(input).getMainAttributes().getValue("MixinConfigs")).isNull();
+        }
+    }
+
+    @Test
     void forge1122RejectsNeoFormRuntimeWithoutLegacyMcpSupport() {
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
                 .getVersion().set("2.0.18");

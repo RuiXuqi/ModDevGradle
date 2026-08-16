@@ -57,6 +57,7 @@ class MixinExtensionTest {
         Files.writeString(refmap, "{}\n");
         mixin.config("mixins.compat.json");
         mixin.getConfigs().set(List.of("mixins.direct.json"));
+        mixin.enableMixinManifest();
 
         var compileJava = project.getTasks().named("compileJava", JavaCompile.class).get();
         var processResources = project.getTasks().named("processResources", ProcessResources.class).get();

@@ -117,7 +117,6 @@ tasks.register('verifyReobfJar') {
 
         new java.util.jar.JarFile(jarFile).withCloseable { jar ->
             assert jar.manifest.mainAttributes.getValue('FMLAT') == 'accesstransformer.cfg'
-            assert jar.manifest.mainAttributes.getValue('MixinConfigs') == mixinConfigName
             assert jar.getEntry('META-INF/accesstransformer.cfg') != null
             assert jar.getEntry(mixinConfigName) != null
             assert jar.getEntry(mixinRefmapName) != null

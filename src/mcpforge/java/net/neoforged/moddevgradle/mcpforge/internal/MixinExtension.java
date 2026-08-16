@@ -23,6 +23,7 @@ public abstract class MixinExtension {
     private final ConfigurableFileCollection extraMappingFiles;
     private final ConfigurableFileCollection earlyRunClasspath;
     private final Map<SourceSet, TaskProvider<Sync>> earlyRunResourceTasks = new IdentityHashMap<>();
+    private boolean mixinManifestEnabled;
     private boolean mixinManifestConfigured;
 
     @Inject
@@ -199,8 +200,13 @@ public abstract class MixinExtension {
         return task;
     }
 
+    void enableMixinManifest() {
+        mixinManifestEnabled = true;
+        configureMixinManifest();
+    }
+
     private void configureMixinManifest() {
-        if (!mixinManifestConfigured) {
+        if (mixinManifestEnabled && !mixinManifestConfigured) {
             project.getTasks().named(getMainSourceSet().getJarTaskName(), Jar.class).configure(jar -> jar.getManifest()
                     .attributes(Map.of("MixinConfigs", getConfigs().map(configs -> String.join(",", configs)))));
             mixinManifestConfigured = true;
