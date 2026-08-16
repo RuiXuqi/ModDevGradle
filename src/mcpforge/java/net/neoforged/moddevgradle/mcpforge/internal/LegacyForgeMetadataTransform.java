@@ -92,7 +92,7 @@ public class LegacyForgeMetadataTransform implements ComponentMetadataRule {
             variantMetadata.withDependencies(dependencies -> {
                 var libraries = config.getAsJsonArray("libraries");
                 for (JsonElement library : libraries) {
-                    dependencies.add(library.getAsString());
+                    addLegacyForgeLibrary(dependencies, id.getVersion(), library.getAsString());
                 }
             });
             variantMetadata.withDependencies(vanillaDependencies);
@@ -122,7 +122,7 @@ public class LegacyForgeMetadataTransform implements ComponentMetadataRule {
                 }
                 var libraries = config.getAsJsonArray("libraries");
                 for (JsonElement library : libraries) {
-                    dependencies.add(library.getAsString());
+                    addLegacyForgeLibrary(dependencies, id.getVersion(), library.getAsString());
                 }
             });
         });
@@ -136,5 +136,15 @@ public class LegacyForgeMetadataTransform implements ComponentMetadataRule {
             });
             variantMetadata.withFiles(metadata -> metadata.addFile(universalJarName, universalJarName));
         });
+    }
+
+    private static void addLegacyForgeLibrary(
+            DirectDependenciesMetadata dependencies, String forgeVersion, String libraryNotation) {
+        var normalizedNotation = forgeVersion.startsWith("1.12.2-")
+                ? LegacyForgeLibraryMetadataRule.normalizeLibraryNotation(libraryNotation)
+                : libraryNotation;
+        if (normalizedNotation != null) {
+            dependencies.add(normalizedNotation);
+        }
     }
 }

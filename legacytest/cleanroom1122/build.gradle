@@ -15,7 +15,7 @@ java {
 }
 
 neoFormRuntime {
-    version = '2.0.40-legacy'
+    version = '2.0.41-legacy'
 }
 
 def cleanroomArtifactVersion = '0.6.10-alpha'

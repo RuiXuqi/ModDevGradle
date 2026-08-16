@@ -67,6 +67,35 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
+    void forge1122CompileClasspathNormalizesObsoleteScalaLibraries() throws IOException {
+        writeScalaFixtureModules();
+        enableForge1122();
+
+        var componentIds = project.getConfigurations()
+                .getByName("neoFormRuntimeDependenciesCompileClasspath")
+                .getIncoming()
+                .getResolutionResult()
+                .getAllComponents()
+                .stream()
+                .map(component -> component.getId().getDisplayName())
+                .toList();
+
+        assertThat(componentIds)
+                .contains(
+                        "org.scala-lang.modules:scala-parser-combinators_2.11:1.0.1",
+                        "org.scala-lang.modules:scala-swing_2.11:1.0.1",
+                        "org.scala-lang.modules:scala-xml_2.11:1.0.2",
+                        "org.scala-lang:scala-library:2.11.1")
+                .doesNotContain(
+                        "org.scala-lang.plugins:scala-continuations-library_2.11:1.0.2_mc",
+                        "org.scala-lang.plugins:scala-continuations-plugin_2.11.1:1.0.2_mc",
+                        "org.scala-lang:scala-actors-migration_2.11:1.1.0",
+                        "org.scala-lang:scala-parser-combinators_2.11:1.0.1",
+                        "org.scala-lang:scala-swing_2.11:1.0.1",
+                        "org.scala-lang:scala-xml_2.11:1.0.2");
+    }
+
+    @Test
     void dependencyAccessTransformerScanIncludesEveryModDependencyBucket() {
         enableForge1122();
 
@@ -219,7 +248,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         var run = extension.getRuns().create("client");
         run.client();
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.40-legacy");
+                .getVersion().set("2.0.41-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
@@ -305,7 +334,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         project.getExtensions().getExtraProperties()
                 .set("coreModPluginPath", "cleanroomtest.CleanroomCorePlugin");
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.40-legacy");
+                .getVersion().set("2.0.41-legacy");
         ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class)
                 .getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
 
@@ -419,7 +448,15 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
         var moduleDir = writeFixtureModule("net.minecraftforge", "forge", FORGE_VERSION);
         writeJarEntry(moduleDir.resolve("forge-" + FORGE_VERSION + "-userdev3.jar"), "config.json", """
                 {
-                  "libraries": [],
+                  "libraries": [
+                    "org.scala-lang:scala-library:2.11.1",
+                    "org.scala-lang.plugins:scala-continuations-library_2.11:1.0.2_mc",
+                    "org.scala-lang.plugins:scala-continuations-plugin_2.11.1:1.0.2_mc",
+                    "org.scala-lang:scala-actors-migration_2.11:1.1.0",
+                    "org.scala-lang:scala-parser-combinators_2.11:1.0.1",
+                    "org.scala-lang:scala-swing_2.11:1.0.1",
+                    "org.scala-lang:scala-xml_2.11:1.0.2"
+                  ],
                   "runs": {
                     "client": {
                       "name": "client",
@@ -494,6 +531,14 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
                 {"libraries": [{"name": "example:runtime:1.0"}]}
                 """);
         writeMcpConfigFixture("1.12.2-test");
+    }
+
+    private void writeScalaFixtureModules() throws IOException {
+        writeFixtureModule("net.neoforged", "minecraft-dependencies", "1.12.2");
+        writeFixtureModule("org.scala-lang", "scala-library", "2.11.1");
+        writeFixtureModule("org.scala-lang.modules", "scala-parser-combinators_2.11", "1.0.1");
+        writeFixtureModule("org.scala-lang.modules", "scala-swing_2.11", "1.0.1");
+        writeFixtureModule("org.scala-lang.modules", "scala-xml_2.11", "1.0.2");
     }
 
     private void writeMcpConfigFixture(String version) throws IOException {
