@@ -77,7 +77,6 @@ class McpPlatformResolverTest {
         assertThat(profile.runProfile()).isEqualTo(new ResolvedMcpPlatform.StandardRunProfile());
         assertThat(profile.behavior()).isEqualTo(new ResolvedMcpPlatform.PlatformBehavior(
                 new ResolvedMcpPlatform.MixinProfile(
-                        false,
                         ResolvedMcpPlatform.RuntimeMappingFormat.TSRG,
                         "crl.dev.mixin"),
                 ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE,
@@ -174,7 +173,6 @@ class McpPlatformResolverTest {
                 new ResolvedMcpPlatform.StandardRunProfile(),
                 new ResolvedMcpPlatform.PlatformBehavior(
                         new ResolvedMcpPlatform.MixinProfile(
-                                false,
                                 ResolvedMcpPlatform.RuntimeMappingFormat.TSRG,
                                 "crl.dev.mixin"),
                         ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE,

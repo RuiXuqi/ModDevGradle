@@ -230,6 +230,29 @@ mixin {
 }
 ```
 
+The refmap name is used verbatim for the resource inside your jar and for the file generated below `build/mixin`;
+the mapping sidecar handed to reobfuscation gets an additional `.mappings.srg`/`.mappings.tsrg` suffix. The Mixin AP
+only writes those files when it actually finds references that need obfuscating. MDG respects that decision and does
+not fabricate placeholders: reobfuscation skips a mapping file that was never written (run with `--info` to see which
+ones were skipped), and a refmap that does not exist is simply not packaged into the jar.
+
+On 1.12.2 (`net.neoforged.moddev.mcpforge`), the unshaded Mixin AP jar needs its own runtime dependencies on the
+annotation processor path. MDG does not add them for you — only your build knows which AP flavour it uses — so declare
+them alongside the processor:
+
+```groovy
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5'
+    annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
+    annotationProcessor 'com.google.guava:guava:32.1.2-jre'
+    annotationProcessor 'com.google.code.gson:gson:2.8.9'
+}
+```
+
+A shaded processor artifact such as `org.spongepowered:mixin:0.8.5:processor`, or a modern Mixin fork like Cleanroom's
+`com.cleanroommc:sponge-mixin`, already bundles what it needs; do not add the helpers in that case. If the AP silently
+fails to start because a dependency is missing, the symptom is a build that succeeds with no refmap in the jar.
+
 Please note, you also have to add the `MixinConfigs` attribute to your Jar manifest for your Mixins to load in production. Such as this way:
 
 ```groovy

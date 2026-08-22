@@ -50,7 +50,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         extension = ExtensionUtils.getExtension(project, "mcpForge", McpForgeExtension.class);
         ExtensionUtils.getExtension(project, "neoFormRuntime", NeoFormRuntimeExtension.class)
-                .getVersion().set("2.0.27-legacy");
+                .getVersion().set("2.0.41-legacy");
 
         var java = ExtensionUtils.getExtension(project, "java", JavaPluginExtension.class);
         java.getToolchain().getLanguageVersion().set(JavaLanguageVersion.current());
@@ -168,6 +168,16 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
     }
 
     @Test
+    void mixinAnnotationProcessorDependenciesAreLeftToTheBuild() {
+        project.getDependencies().add("annotationProcessor", "org.spongepowered:mixin:0.8.5");
+
+        // Helper dependencies for the annotation processor are the build's own choice.
+        assertThat(project.getConfigurations().getByName("annotationProcessor").getIncoming().getDependencies())
+                .extracting(dep -> dep.getGroup() + ":" + dep.getName() + ":" + dep.getVersion())
+                .containsExactly("org.spongepowered:mixin:0.8.5");
+    }
+
+    @Test
     void forge1122MixinConfigsRemainProgramArguments() {
         var mixin = ExtensionUtils.getExtension(project, "mixin", MixinExtension.class);
         mixin.config("mixins.example.json");
@@ -257,7 +267,7 @@ class McpForgeModDevPluginTest extends AbstractProjectBuilderTest {
 
         assertThat(e).hasMessageContaining("Forge 1.12.2 requires NeoFormRuntime 2.0.20 or newer");
         assertThat(e).hasMessageContaining("neoForge.neoFormRuntime.version");
-        assertThat(e).hasMessageContaining("2.0.27-legacy");
+        assertThat(e).hasMessageContaining("2.0.41-legacy");
     }
 
     @Test

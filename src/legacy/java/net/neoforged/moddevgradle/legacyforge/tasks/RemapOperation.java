@@ -14,6 +14,8 @@ import net.neoforged.moddevgradle.internal.utils.NetworkSettingPassthrough;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.logging.Logger;
+import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
@@ -24,6 +26,8 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.process.ExecOperations;
 
 public abstract class RemapOperation implements Serializable {
+    private static final Logger LOG = Logging.getLogger(RemapOperation.class);
+
     @Inject
     public RemapOperation() {}
 
@@ -41,6 +45,20 @@ public abstract class RemapOperation implements Serializable {
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getMappings();
 
+    // The Mixin AP writes no mapping file when it finds nothing to obfuscate. Respect that instead of
+    // handing the remapping tool a path it cannot open.
+    static List<File> existingMappings(Iterable<File> mappings) {
+        var existing = new ArrayList<File>();
+        for (var mapping : mappings) {
+            if (mapping.isFile()) {
+                existing.add(mapping);
+            } else {
+                LOG.info("Not passing mapping file {} to the remapping tool because it was not produced", mapping);
+            }
+        }
+        return existing;
+    }
+
     public void execute(ExecOperations operations, File input, File output) throws IOException {
         if (getToolType().get() == ToolType.ART) {
             throw new IllegalStateException("ART remapping requires a library classpath");
@@ -53,15 +71,16 @@ public abstract class RemapOperation implements Serializable {
 
         args.addAll(Arrays.asList("--input", input.getAbsolutePath()));
         args.addAll(Arrays.asList("--output", output.getAbsolutePath()));
+        var mappings = existingMappings(getMappings());
         if (getToolType().get() == ToolType.ART) {
-            getMappings().forEach(file -> args.addAll(Arrays.asList("--names", file.getAbsolutePath())));
+            mappings.forEach(file -> args.addAll(Arrays.asList("--names", file.getAbsolutePath())));
             Objects.requireNonNull(libraries, "libraries")
                     .forEach(lib -> args.addAll(Arrays.asList("--lib", lib.getAbsolutePath())));
             args.add("--disable-abstract-param");
             args.add("--strip-sigs");
         } else {
             args.addAll(Arrays.asList("--task", "SRG_TO_MCP"));
-            getMappings().forEach(file -> args.addAll(Arrays.asList("--mcp", file.getAbsolutePath())));
+            mappings.forEach(file -> args.addAll(Arrays.asList("--mcp", file.getAbsolutePath())));
             args.add("--strip-signatures");
         }
 

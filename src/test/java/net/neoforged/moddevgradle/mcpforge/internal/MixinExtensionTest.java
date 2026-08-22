@@ -53,6 +53,7 @@ class MixinExtensionTest {
 
         mixin.config("mixins.example.json");
         var refmap = mixin.add("example.refmap.json").get().getAsFile().toPath();
+        // Stand in for a Mixin AP run that did find references to obfuscate.
         Files.createDirectories(refmap.getParent());
         Files.writeString(refmap, "{}\n");
         mixin.config("mixins.compat.json");
@@ -82,5 +83,21 @@ class MixinExtensionTest {
             assertThat(new Manifest(input).getMainAttributes().getValue("MixinConfigs"))
                     .isEqualTo("mixins.direct.json");
         }
+    }
+
+    @Test
+    void aRefmapTheAnnotationProcessorNeverWroteIsSkippedInsteadOfFailing() throws IOException {
+        var project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
+        project.getPlugins().apply(McpForgeModDevPlugin.class);
+        var mixin = ExtensionUtils.getExtension(project, McpForgeModDevPlugin.MIXIN_EXTENSION, MixinExtension.class);
+
+        // No file is created for it: the AP legitimately writes nothing when it finds no obfuscatable references.
+        var refmap = mixin.add("example.refmap.json").get().getAsFile();
+
+        var processResources = project.getTasks().named("processResources", ProcessResources.class).get();
+        assertThat(processResources.getSource().getFiles()).doesNotContain(refmap);
+
+        var earlyResources = project.getTasks().named("prepareMixinRunResources", Sync.class).get();
+        assertThat(earlyResources.getSource().getFiles()).doesNotContain(refmap);
     }
 }

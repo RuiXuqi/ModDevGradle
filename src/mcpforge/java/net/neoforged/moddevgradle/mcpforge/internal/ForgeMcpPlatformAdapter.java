@@ -59,7 +59,7 @@ final class ForgeMcpPlatformAdapter implements McpPlatformAdapter {
         return new ResolvedMcpPlatform.MinimumNeoFormRuntime(
                 "Forge 1.12.2",
                 "2.0.20",
-                "2.0.27-legacy",
+                "2.0.41-legacy",
                 "legacy MCP and Forge userdev3 support");
     }
 

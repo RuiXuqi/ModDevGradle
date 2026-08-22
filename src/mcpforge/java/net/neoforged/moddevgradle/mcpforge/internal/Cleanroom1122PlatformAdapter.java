@@ -44,7 +44,6 @@ final class Cleanroom1122PlatformAdapter implements McpPlatformAdapter {
                 new ResolvedMcpPlatform.StandardRunProfile(),
                 new ResolvedMcpPlatform.PlatformBehavior(
                         new ResolvedMcpPlatform.MixinProfile(
-                                false,
                                 ResolvedMcpPlatform.RuntimeMappingFormat.TSRG,
                                 "crl.dev.mixin"),
                         ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE,

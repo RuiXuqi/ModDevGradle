@@ -58,8 +58,6 @@ public abstract class MixinExtension {
 
     public abstract ListProperty<String> getConfigs();
 
-    abstract Property<Boolean> getLegacyAnnotationProcessorDependenciesEnabled();
-
     public abstract MapProperty<String, String> getDebugProperties();
 
     public abstract MapProperty<String, String> getEnvProperties();
@@ -171,8 +169,6 @@ public abstract class MixinExtension {
             sync.from(refMapFile);
         });
 
-        autoAddAnnotationProcessorDeps(sourceSet);
-
         return refMapFile;
     }
 
@@ -216,17 +212,5 @@ public abstract class MixinExtension {
     private SourceSet getMainSourceSet() {
         return project.getExtensions().getByType(org.gradle.api.plugins.JavaPluginExtension.class)
                 .getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
-    }
-
-    private void autoAddAnnotationProcessorDeps(SourceSet sourceSet) {
-        var apConfig = project.getConfigurations().named(sourceSet.getAnnotationProcessorConfigurationName());
-        var depFactory = project.getDependencyFactory();
-        apConfig.configure(c -> c.withDependencies(dependencies -> {
-            if (getLegacyAnnotationProcessorDependenciesEnabled().get()) {
-                dependencies.add(depFactory.create("org.ow2.asm:asm-debug-all:5.2"));
-                dependencies.add(depFactory.create("com.google.guava:guava:32.1.2-jre"));
-                dependencies.add(depFactory.create("com.google.code.gson:gson:2.8.9"));
-            }
-        }));
     }
 }

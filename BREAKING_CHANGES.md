@@ -42,3 +42,10 @@ Nonetheless, every single breaking change is documented here, along with a sugge
   - To fix, move your NFRT settings block to the project, and move `additionalResults` to `additionalMinecraftArtifacts` in the `neoForge` extension.
 - The `idea` plugin is only applied when syncing with IntelliJ.
   - If you want to use the `idea {  }` block in your build script, add the `idea` plugin explicitly.
+- `net.neoforged.moddev.mcpforge` does not add `org.ow2.asm:asm-debug-all:5.2`, `com.google.guava:guava:32.1.2-jre`
+  and `com.google.code.gson:gson:2.8.9` to the annotation processor path. Whether the Mixin annotation processor needs
+  those helpers depends on which processor artifact the build uses, which the plugin cannot detect reliably.
+  - To fix: if you use the unshaded `org.spongepowered:mixin` jar as your annotation processor, declare the three
+    dependencies yourself next to it. Builds using a shaded processor artifact (for example
+    `org.spongepowered:mixin:<version>:processor`) or a modern fork such as `com.cleanroommc:sponge-mixin` need no
+    change. See [LEGACY.md](LEGACY.md#mixins).

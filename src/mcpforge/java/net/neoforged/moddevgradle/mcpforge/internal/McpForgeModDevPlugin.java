@@ -162,7 +162,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         mixin.getDisableTargetValidator().convention(false);
         mixin.getDisableTargetExport().convention(false);
         mixin.getDisableOverwriteChecker().convention(false);
-        mixin.getLegacyAnnotationProcessorDependenciesEnabled().convention(true);
 
         configureDependencyRemapping(project);
 
@@ -243,8 +242,6 @@ public class McpForgeModDevPlugin implements Plugin<Project> {
         // Configure the mixin and obfuscation extensions.
         var obf = ExtensionUtils.getExtension(project, OBFUSCATION_EXTENSION, ObfuscationExtension.class);
         var mixinProfile = profile.behavior().mixin();
-        mixin.getLegacyAnnotationProcessorDependenciesEnabled()
-                .set(mixinProfile.legacyAnnotationProcessorDependenciesEnabled());
 
         var namedToIntermediate = artifacts.requestAdditionalMinecraftArtifact(
                 "namedToIntermediaryMappingSrg", "namedToIntermediate.srg");

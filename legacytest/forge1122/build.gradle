@@ -15,7 +15,7 @@ java {
 }
 
 neoFormRuntime {
-    version = '2.0.27-legacy'
+    version = '2.0.41-legacy'
 }
 
 def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {
@@ -36,6 +36,10 @@ dependencies {
     modApi files(dependencyAtJar)
     compileOnly "org.spongepowered:mixin:${forgeMixinVersion}"
     annotationProcessor "org.spongepowered:mixin:${forgeMixinVersion}"
+    // The 1.12.2-era Mixin AP jar is not shaded, so its own runtime dependencies have to be declared here.
+    annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
+    annotationProcessor 'com.google.guava:guava:32.1.2-jre'
+    annotationProcessor 'com.google.code.gson:gson:2.8.9'
 }
 
 mixin {
@@ -139,7 +143,7 @@ tasks.register('verifyMixinAnnotationProcessor') {
         assert jarNames.any { it.startsWith('mixin-') }:
             'Forge Mixin AP classpath must contain the Sponge Mixin processor'
         assert jarNames.any { it.startsWith('asm-debug-all-5.2') }:
-            'Forge Mixin AP classpath must retain the legacy ASM helper'
+            'Forge Mixin AP classpath must contain the legacy ASM helper declared by this build'
     }
 }
 

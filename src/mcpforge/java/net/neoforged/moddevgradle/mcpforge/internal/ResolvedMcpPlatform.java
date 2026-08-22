@@ -214,7 +214,6 @@ record ResolvedMcpPlatform(
     }
 
     record MixinProfile(
-            boolean legacyAnnotationProcessorDependenciesEnabled,
             RuntimeMappingFormat runtimeMappingFormat,
             @Nullable String configSystemProperty) {
         MixinProfile {
@@ -225,7 +224,7 @@ record ResolvedMcpPlatform(
         }
 
         static MixinProfile standard() {
-            return new MixinProfile(true, RuntimeMappingFormat.SRG, null);
+            return new MixinProfile(RuntimeMappingFormat.SRG, null);
         }
     }
 
