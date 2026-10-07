@@ -1,6 +1,6 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
-import java.util.ArrayList;
+import java.util.List;
 import net.neoforged.moddevgradle.internal.RunClasspathProfile;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.jetbrains.annotations.Nullable;
@@ -14,14 +14,6 @@ final class Cleanroom1122PlatformAdapter implements McpPlatformAdapter {
     public ResolvedMcpPlatform resolve(String version, @Nullable String mcpMappings) {
         var versionCapabilities = VersionCapabilitiesInternal.ofMinecraftVersion(MINECRAFT_VERSION);
         var module = "com.cleanroommc:cleanroom:" + version;
-        var repositories = new ArrayList<ResolvedMcpPlatform.RequiredRepository>();
-        repositories.add(ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL);
-        repositories.add(ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES);
-        repositories.add(ResolvedMcpPlatform.RequiredRepository.FORGE);
-        repositories.add(version.endsWith("-SNAPSHOT")
-                ? ResolvedMcpPlatform.RequiredRepository.CLEANROOM_SNAPSHOTS
-                : ResolvedMcpPlatform.RequiredRepository.CLEANROOM_RELEASES);
-        repositories.add(ResolvedMcpPlatform.RequiredRepository.ARCSEEKERS_RELEASES);
         return new ResolvedMcpPlatform(
                 ResolvedMcpPlatform.Kind.CLEANROOM,
                 MINECRAFT_VERSION,
@@ -31,25 +23,27 @@ final class Cleanroom1122PlatformAdapter implements McpPlatformAdapter {
                         module,
                         module + ":userdev",
                         module + ":installer"),
-                new ResolvedMcpPlatform.MinimumNeoFormRuntime(
-                        "Cleanroom 1.12.2",
-                        "2.0.29",
-                        "2.0.29-legacy",
-                        "Cleanroom spec 2, patched-source recompilation, and SRG-to-MCP TSRG support"),
                 versionCapabilities,
-                new ResolvedMcpPlatform.JavaProfile(25, 25, 25),
+                new ResolvedMcpPlatform.JavaProfile(25, 25),
                 RunClasspathProfile.isolated("crl.dev.extrapath"),
                 ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH_WITH_EXTRACTION,
-                ResolvedMcpPlatform.UserdevProfile.cleanroom(2, true),
-                new ResolvedMcpPlatform.StandardRunProfile(),
-                new ResolvedMcpPlatform.PlatformBehavior(
-                        new ResolvedMcpPlatform.MixinProfile(
-                                ResolvedMcpPlatform.RuntimeMappingFormat.TSRG,
-                                "crl.dev.mixin"),
-                        ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE,
-                        new ResolvedMcpPlatform.RunDiscoveryProfile(true, true)),
+                new ResolvedMcpPlatform.UserdevProfile(2, true),
+                null, // Cleanroom's own launcher does not need the legacy Forge launch environment
+                new ResolvedMcpPlatform.MixinProfile(
+                        "crl.dev.mixin",
+                        true),
+                ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE,
+                true,
+                true,
                 new ResolvedMcpPlatform.CompatibilityProfile(false, false),
-                repositories,
+                List.of(
+                        ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
+                        ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES,
+                        ResolvedMcpPlatform.RequiredRepository.FORGE,
+                        version.endsWith("-SNAPSHOT")
+                                ? ResolvedMcpPlatform.RequiredRepository.CLEANROOM_SNAPSHOTS
+                                : ResolvedMcpPlatform.RequiredRepository.CLEANROOM_RELEASES,
+                        ResolvedMcpPlatform.RequiredRepository.ARCSEEKERS_RELEASES),
                 mcpMappings);
     }
 }

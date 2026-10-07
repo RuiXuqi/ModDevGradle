@@ -3,7 +3,6 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.util.List;
 import java.util.stream.Stream;
 import net.neoforged.moddevgradle.internal.RunClasspathProfile;
 import org.gradle.api.InvalidUserCodeException;
@@ -31,17 +30,22 @@ class McpPlatformResolverTest {
                 "net.minecraftforge:forge:" + FORGE_VERSION,
                 "net.minecraftforge:forge:" + FORGE_VERSION + ":userdev3",
                 "net.minecraftforge:forge:" + FORGE_VERSION + ":installer"));
-        assertThat(profile.neoFormRuntimeRequirement()).isEqualTo(new ResolvedMcpPlatform.MinimumNeoFormRuntime(
-                "Forge 1.12.2", "2.0.20", "2.0.27-legacy", "legacy MCP and Forge userdev3 support"));
-        assertThat(profile.javaProfile()).isEqualTo(new ResolvedMcpPlatform.JavaProfile(8, 8, 0));
+        assertThat(profile.javaProfile().javaVersion()).isEqualTo(8);
+        assertThat(profile.javaProfile().minimumProjectJavaVersion()).isEqualTo(0);
         assertThat(profile.runtimeClasspath()).isEqualTo(RunClasspathProfile.modFolders());
         assertThat(profile.nativeProfile()).isEqualTo(ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION);
-        assertThat(profile.userdevProfile()).isEqualTo(ResolvedMcpPlatform.UserdevProfile.standard());
-        assertThat(profile.runProfile())
-                .isEqualTo(new ResolvedMcpPlatform.Forge1122RunProfile("net.minecraftforge", "14.23.5.2860"));
-        assertThat(profile.behavior()).isEqualTo(ResolvedMcpPlatform.PlatformBehavior.standard(
-                ResolvedMcpPlatform.DependencyCoremodDiscovery.MANIFEST_SCAN));
-        assertThat(profile.compatibility()).isEqualTo(new ResolvedMcpPlatform.CompatibilityProfile(true, true));
+        assertThat(profile.userdevProfile().specificationVersion()).isNull();
+        assertThat(profile.userdevProfile().suppliesRunEnvironment()).isFalse();
+        assertThat(profile.forge1122RunProfile().forgeGroup()).isEqualTo("net.minecraftforge");
+        assertThat(profile.forge1122RunProfile().forgeVersion()).isEqualTo("14.23.5.2860");
+        assertThat(profile.mixin().configSystemProperty()).isNull();
+        assertThat(profile.mixin().configsInJarManifestByDefault()).isFalse();
+        assertThat(profile.dependencyCoremods())
+                .isEqualTo(ResolvedMcpPlatform.DependencyCoremodDiscovery.MANIFEST_SCAN);
+        assertThat(profile.runtimeModsOnDiscoveryPath()).isFalse();
+        assertThat(profile.mixinResourcesOnLaunchClasspath()).isFalse();
+        assertThat(profile.compatibility().forgeGradle2CacheEnabled()).isTrue();
+        assertThat(profile.compatibility().legacyForgeSplashWorkaroundEnabled()).isTrue();
         assertThat(profile.requiredRepositories()).containsExactly(
                 ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
                 ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES,
@@ -62,26 +66,23 @@ class McpPlatformResolverTest {
                 "com.cleanroommc:cleanroom:" + CLEANROOM_VERSION,
                 "com.cleanroommc:cleanroom:" + CLEANROOM_VERSION + ":userdev",
                 "com.cleanroommc:cleanroom:" + CLEANROOM_VERSION + ":installer"));
-        assertThat(profile.neoFormRuntimeRequirement()).isEqualTo(new ResolvedMcpPlatform.MinimumNeoFormRuntime(
-                "Cleanroom 1.12.2",
-                "2.0.29",
-                "2.0.29-legacy",
-                "Cleanroom spec 2, patched-source recompilation, and SRG-to-MCP TSRG support"));
-        assertThat(profile.javaProfile()).isEqualTo(new ResolvedMcpPlatform.JavaProfile(25, 25, 25));
+        assertThat(profile.javaProfile().javaVersion()).isEqualTo(25);
+        assertThat(profile.javaProfile().minimumProjectJavaVersion()).isEqualTo(25);
         assertThat(profile.runtimeClasspath())
                 .isEqualTo(RunClasspathProfile.isolated("crl.dev.extrapath"));
         assertThat(profile.nativeProfile())
                 .isEqualTo(ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH_WITH_EXTRACTION);
-        assertThat(profile.userdevProfile())
-                .isEqualTo(ResolvedMcpPlatform.UserdevProfile.cleanroom(2, true));
-        assertThat(profile.runProfile()).isEqualTo(new ResolvedMcpPlatform.StandardRunProfile());
-        assertThat(profile.behavior()).isEqualTo(new ResolvedMcpPlatform.PlatformBehavior(
-                new ResolvedMcpPlatform.MixinProfile(
-                        ResolvedMcpPlatform.RuntimeMappingFormat.TSRG,
-                        "crl.dev.mixin"),
-                ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE,
-                new ResolvedMcpPlatform.RunDiscoveryProfile(true, true)));
-        assertThat(profile.compatibility()).isEqualTo(new ResolvedMcpPlatform.CompatibilityProfile(false, false));
+        assertThat(profile.userdevProfile().specificationVersion()).isEqualTo(2);
+        assertThat(profile.userdevProfile().suppliesRunEnvironment()).isTrue();
+        assertThat(profile.forge1122RunProfile()).isNull();
+        assertThat(profile.mixin().configSystemProperty()).isEqualTo("crl.dev.mixin");
+        assertThat(profile.mixin().configsInJarManifestByDefault()).isTrue();
+        assertThat(profile.dependencyCoremods())
+                .isEqualTo(ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE);
+        assertThat(profile.runtimeModsOnDiscoveryPath()).isTrue();
+        assertThat(profile.mixinResourcesOnLaunchClasspath()).isTrue();
+        assertThat(profile.compatibility().forgeGradle2CacheEnabled()).isFalse();
+        assertThat(profile.compatibility().legacyForgeSplashWorkaroundEnabled()).isFalse();
         assertThat(profile.requiredRepositories()).containsExactly(
                 ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
                 ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES,
@@ -116,9 +117,13 @@ class McpPlatformResolverTest {
                         "de.oceanlabs.mcp:mcp_config:1.20.1",
                         "de.oceanlabs.mcp:mcp_config:1.20.1@zip"));
         assertThat(profile.nativeProfile()).isEqualTo(ResolvedMcpPlatform.NativeProfile.VANILLA_EXTRACTION);
-        assertThat(profile.behavior()).isEqualTo(ResolvedMcpPlatform.PlatformBehavior.standard(
-                ResolvedMcpPlatform.DependencyCoremodDiscovery.NONE));
-        assertThat(profile.compatibility()).isEqualTo(new ResolvedMcpPlatform.CompatibilityProfile(true, false));
+        assertThat(profile.mixin().configSystemProperty()).isNull();
+        assertThat(profile.mixin().configsInJarManifestByDefault()).isFalse();
+        assertThat(profile.dependencyCoremods()).isEqualTo(ResolvedMcpPlatform.DependencyCoremodDiscovery.NONE);
+        assertThat(profile.runtimeModsOnDiscoveryPath()).isFalse();
+        assertThat(profile.mixinResourcesOnLaunchClasspath()).isFalse();
+        assertThat(profile.compatibility().forgeGradle2CacheEnabled()).isTrue();
+        assertThat(profile.compatibility().legacyForgeSplashWorkaroundEnabled()).isFalse();
         assertThat(profile.requiredRepositories())
                 .containsExactly(
                         ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
@@ -151,59 +156,39 @@ class McpPlatformResolverTest {
                 ResolvedMcpPlatform.RequiredRepository.ARCSEEKERS_RELEASES);
     }
 
-    @Test
-    void rejectsArtifactsThatDoNotMatchThePlatformKind() {
-        assertThat(assertThrows(IllegalArgumentException.class, () -> new ResolvedMcpPlatform(
-                ResolvedMcpPlatform.Kind.CLEANROOM,
-                "1.12.2",
-                CLEANROOM_VERSION,
-                new ResolvedMcpPlatform.VanillaArtifacts(
-                        "de.oceanlabs.mcp:mcp_config:1.12.2",
-                        "de.oceanlabs.mcp:mcp_config:1.12.2@zip"),
-                new ResolvedMcpPlatform.MinimumNeoFormRuntime(
-                        "Cleanroom 1.12.2",
-                        "2.0.29",
-                        "2.0.29-legacy",
-                        "Cleanroom support"),
-                net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal.ofMinecraftVersion("1.12.2"),
-                new ResolvedMcpPlatform.JavaProfile(25, 25, 25),
-                RunClasspathProfile.isolated("crl.dev.extrapath"),
-                ResolvedMcpPlatform.NativeProfile.RUNTIME_CLASSPATH,
-                ResolvedMcpPlatform.UserdevProfile.cleanroom(2, true),
-                new ResolvedMcpPlatform.StandardRunProfile(),
-                new ResolvedMcpPlatform.PlatformBehavior(
-                        new ResolvedMcpPlatform.MixinProfile(
-                                ResolvedMcpPlatform.RuntimeMappingFormat.TSRG,
-                                "crl.dev.mixin"),
-                        ResolvedMcpPlatform.DependencyCoremodDiscovery.PLATFORM_NATIVE,
-                        new ResolvedMcpPlatform.RunDiscoveryProfile(true, true)),
-                new ResolvedMcpPlatform.CompatibilityProfile(false, false),
-                List.of(ResolvedMcpPlatform.RequiredRepository.CLEANROOM_RELEASES),
-                MCP_MAPPINGS)))
-                        .hasMessage("CLEANROOM requires loader artifacts");
+    @ParameterizedTest
+    @MethodSource("everyPlatform")
+    void keepsArtifactsAndRunEnvironmentConsistentWithThePlatformKind(
+            McpPlatformRequest request,
+            ResolvedMcpPlatform.Kind kind,
+            boolean targets1122) {
+        var profile = resolver.resolve(request);
+
+        assertThat(profile.kind()).isEqualTo(kind);
+        assertThat("1.12.2".equals(profile.minecraftVersion())).isEqualTo(targets1122);
+        if (kind == ResolvedMcpPlatform.Kind.VANILLA_MCP) {
+            // There is no loader, so neither loader artifacts nor a loader version exist.
+            assertThat(profile.artifacts()).isInstanceOf(ResolvedMcpPlatform.VanillaArtifacts.class);
+            assertThat(profile.loaderVersion()).isNull();
+        } else {
+            assertThat(profile.artifacts()).isInstanceOf(ResolvedMcpPlatform.LoaderArtifacts.class);
+            assertThat(profile.loaderVersion()).isNotBlank();
+        }
+        // Only Forge and NeoForge on 1.12.2 launch through the legacy launchwrapper environment.
+        assertThat(profile.forge1122RunProfile() != null)
+                .as("declares the legacy Forge 1.12.2 launch environment")
+                .isEqualTo(targets1122
+                        && (kind == ResolvedMcpPlatform.Kind.FORGE || kind == ResolvedMcpPlatform.Kind.NEOFORGE));
     }
 
-    @Test
-    void rejectsCleanroomProfilesWithoutAMinimumRuntimeRequirement() {
-        var cleanroomProfile = resolver.resolve(request(null, null, CLEANROOM_VERSION, null));
-
-        assertThat(assertThrows(IllegalArgumentException.class, () -> new ResolvedMcpPlatform(
-                cleanroomProfile.kind(),
-                cleanroomProfile.minecraftVersion(),
-                cleanroomProfile.loaderVersion(),
-                cleanroomProfile.artifacts(),
-                new ResolvedMcpPlatform.StandardNeoFormRuntime(),
-                cleanroomProfile.versionCapabilities(),
-                cleanroomProfile.javaProfile(),
-                cleanroomProfile.runtimeClasspath(),
-                cleanroomProfile.nativeProfile(),
-                cleanroomProfile.userdevProfile(),
-                cleanroomProfile.runProfile(),
-                cleanroomProfile.behavior(),
-                cleanroomProfile.compatibility(),
-                cleanroomProfile.requiredRepositories(),
-                cleanroomProfile.mcpMappings())))
-                        .hasMessage("CLEANROOM 1.12.2 requires a minimum NeoFormRuntime requirement");
+    private static Stream<Arguments> everyPlatform() {
+        return Stream.of(
+                Arguments.of(request("20.4.1-beta", null, null, null), ResolvedMcpPlatform.Kind.NEOFORGE, false),
+                Arguments.of(request(null, FORGE_VERSION, null, null), ResolvedMcpPlatform.Kind.FORGE, true),
+                Arguments.of(request(null, "1.20.1-47.1.0", null, null), ResolvedMcpPlatform.Kind.FORGE, false),
+                Arguments.of(request(null, null, CLEANROOM_VERSION, null), ResolvedMcpPlatform.Kind.CLEANROOM, true),
+                Arguments.of(request(null, null, null, "1.20.1"), ResolvedMcpPlatform.Kind.VANILLA_MCP, false),
+                Arguments.of(request(null, null, null, "1.12.2"), ResolvedMcpPlatform.Kind.VANILLA_MCP, true));
     }
 
     @Test

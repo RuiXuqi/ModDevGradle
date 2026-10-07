@@ -1,16 +1,28 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.ArrayList;
+import java.util.List;
 import org.gradle.api.InvalidUserCodeException;
 import org.jetbrains.annotations.Nullable;
 
 final class McpPlatformResolver {
+    // The order of this list is the order the platform properties appear in the two error messages below.
+    private static final List<PlatformCandidate> CANDIDATES = List.of(
+            new PlatformCandidate("neoForgeVersion", McpPlatformRequest::neoForgeVersion,
+                    new ForgeMcpPlatformAdapter(ResolvedMcpPlatform.Kind.NEOFORGE, "net.neoforged")),
+            new PlatformCandidate("forgeVersion", McpPlatformRequest::forgeVersion,
+                    new ForgeMcpPlatformAdapter(ResolvedMcpPlatform.Kind.FORGE, "net.minecraftforge")),
+            new PlatformCandidate("cleanroomVersion", McpPlatformRequest::cleanroomVersion,
+                    new Cleanroom1122PlatformAdapter()),
+            new PlatformCandidate("mcpVersion", McpPlatformRequest::mcpVersion,
+                    new VanillaMcpPlatformAdapter()));
+
     ResolvedMcpPlatform resolve(McpPlatformRequest request) {
-        var selected = new ArrayList<Selection>(Selector.values().length);
-        for (var selector : Selector.values()) {
-            var version = selector.version(request);
+        var selected = new ArrayList<Selection>(CANDIDATES.size());
+        for (var candidate : CANDIDATES) {
+            var version = candidate.requestedVersion().read(request);
             if (version != null) {
-                selected.add(new Selection(selector, version));
+                selected.add(new Selection(candidate, version));
             }
         }
 
@@ -29,55 +41,31 @@ final class McpPlatformResolver {
             throw new InvalidUserCodeException(selection.fieldName() + " must not be blank.");
         }
 
-        return selection.selector().adapter.resolve(selection.version(), request.mcpMappings());
+        return selection.candidate().adapter().resolve(selection.version(), request.mcpMappings());
     }
 
-    private enum Selector {
-        NEOFORGE("neoForgeVersion", new ForgeMcpPlatformAdapter(
-                ResolvedMcpPlatform.Kind.NEOFORGE, "net.neoforged")) {
-            @Override
-            @Nullable
-            String version(McpPlatformRequest request) {
-                return request.neoForgeVersion();
-            }
-        },
-        FORGE("forgeVersion", new ForgeMcpPlatformAdapter(
-                ResolvedMcpPlatform.Kind.FORGE, "net.minecraftforge")) {
-            @Override
-            @Nullable
-            String version(McpPlatformRequest request) {
-                return request.forgeVersion();
-            }
-        },
-        CLEANROOM("cleanroomVersion", new Cleanroom1122PlatformAdapter()) {
-            @Override
-            @Nullable
-            String version(McpPlatformRequest request) {
-                return request.cleanroomVersion();
-            }
-        },
-        VANILLA_MCP("mcpVersion", new VanillaMcpPlatformAdapter()) {
-            @Override
-            @Nullable
-            String version(McpPlatformRequest request) {
-                return request.mcpVersion();
-            }
-        };
-
-        private final String fieldName;
-        private final McpPlatformAdapter adapter;
-
-        Selector(String fieldName, McpPlatformAdapter adapter) {
-            this.fieldName = fieldName;
-            this.adapter = adapter;
-        }
-
-        abstract @Nullable String version(McpPlatformRequest request);
+    /** Reads the version of one platform out of the request. */
+    @FunctionalInterface
+    private interface RequestedVersion {
+        @Nullable
+        String read(McpPlatformRequest request);
     }
 
-    private record Selection(Selector selector, String version) {
+    /**
+     * One platform the user can select, and how it is selected.
+     *
+     * @param fieldName        Name of the DSL property, spelled the way the error messages quote it.
+     * @param requestedVersion Version the user set on that property, or {@code null} if they did not set it.
+     * @param adapter          Builds the resolved platform from that version.
+     */
+    private record PlatformCandidate(
+            String fieldName,
+            RequestedVersion requestedVersion,
+            McpPlatformAdapter adapter) {}
+
+    private record Selection(PlatformCandidate candidate, String version) {
         String fieldName() {
-            return selector.fieldName;
+            return candidate.fieldName();
         }
     }
 }

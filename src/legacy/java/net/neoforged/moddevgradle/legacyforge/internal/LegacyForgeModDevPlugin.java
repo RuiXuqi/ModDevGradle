@@ -54,6 +54,8 @@ public class LegacyForgeModDevPlugin implements Plugin<Project> {
 
     @Override
     public void apply(Project project) {
+        assertNoOtherForgeModdingPlugin(project);
+
         project.getPlugins().apply(JavaLibraryPlugin.class);
         project.getPlugins().apply(NeoFormRuntimePlugin.class);
         project.getPlugins().apply(MinecraftDependenciesPlugin.class);
@@ -257,5 +259,20 @@ public class LegacyForgeModDevPlugin implements Plugin<Project> {
         obf.createRemappingConfiguration(project.getConfigurations().getByName(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME));
         obf.createRemappingConfiguration(project.getConfigurations().getByName(JavaPlugin.API_CONFIGURATION_NAME));
         obf.createRemappingConfiguration(project.getConfigurations().getByName(JavaPlugin.COMPILE_ONLY_API_CONFIGURATION_NAME));
+    }
+
+    /**
+     * The legacy Forge and MCP toolchains both own the {@code mixin} and {@code obfuscation} extensions, so a project
+     * can only have one of them. Whichever is applied second would otherwise fail on the extension name alone, without
+     * saying which two plugins are in each other's way.
+     */
+    private static void assertNoOtherForgeModdingPlugin(Project project) {
+        if (project.getExtensions().findByName(OBFUSCATION_EXTENSION) != null) {
+            throw new InvalidUserCodeException(
+                    "Another Forge modding plugin has already been applied to " + project.getPath()
+                            + ", and the 'mixin' and 'obfuscation' extensions can only belong to one of them. Apply"
+                            + " net.neoforged.moddev.mcpforge for Minecraft 1.12.2 and net.neoforged.moddev.legacyforge"
+                            + " for 1.17 through 1.20.1, one per project.");
+        }
     }
 }

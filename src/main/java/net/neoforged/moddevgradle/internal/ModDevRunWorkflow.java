@@ -116,7 +116,10 @@ public class ModDevRunWorkflow {
                     spec.getDependencies().addLater(artifactsWorkflow.minecraftClassesDependency());
                 }
             });
-            configureLegacyClasspath = legacyClassPath -> legacyClassPath.extendsFrom(additionalClasspath);
+            configureLegacyClasspath = legacyClassPath -> {
+                legacyClassPath.extendsFrom(additionalClasspath);
+                ModDevArtifactsWorkflow.addAdditionalGameLibraries(legacyClassPath, artifactsWorkflow.dependencies());
+            };
         } else {
             // Create the configuration but disallow adding anything to it, to notify users about potential mistakes.
             // We might decide to remove it entirely in the future
@@ -328,8 +331,7 @@ public class ModDevRunWorkflow {
                 // This will explicitly be replaced in RunUtils to make this work for IDEs
                 run.getEnvironment().put("MOD_CLASSES", RunUtils.getGradleModFoldersProvider(project, run.getLoadedMods(), null).getClassesArgument());
             }
-            var modFoldersProvider = RunUtils.getGradleModFoldersProvider(
-                    project, run.getLoadedMods(), null, classpath, run.getSourceSet());
+            var modFoldersProvider = RunUtils.getGradleModFoldersProvider(project, run, classpath);
             var prepareRunTask = setupRunInGradle(
                     project,
                     branding,
@@ -402,7 +404,6 @@ public class ModDevRunWorkflow {
                 });
                 configureLegacyClasspath.accept(spec);
                 spec.extendsFrom(run.getAdditionalRuntimeClasspathConfiguration());
-                McpToolchainHooks.get(project).configureRuntimeNatives(spec, project.getDependencyFactory(), versionCapabilities.minecraftVersion());
             });
 
             var writeLcpTask = tasks.register(InternalModelHelper.nameOfRun(run, "write", "legacyClasspath"), WriteLegacyClasspath.class, writeLcp -> {
@@ -417,45 +418,6 @@ public class ModDevRunWorkflow {
             forbidAdditionalRuntimeDependencies(run.getAdditionalRuntimeClasspathConfiguration(), versionCapabilities);
             legacyClasspathFile = null;
         }
-
-        var mcpToolchainHooks = McpToolchainHooks.get(project);
-        var usesLegacyNatives = versionCapabilities.legacyClasspath()
-                && mcpToolchainHooks.usesNativeExtraction(versionCapabilities.minecraftVersion());
-        var nativeLibraries = configurations.create(InternalModelHelper.nameOfRun(run, "", "nativeLibraries"), spec -> {
-            spec.setDescription("Contains native libraries that should be extracted for run " + run.getName() + ".");
-            spec.setCanBeResolved(true);
-            spec.setCanBeConsumed(false);
-            spec.shouldResolveConsistentlyWith(runtimeClasspathConfig.get());
-            spec.attributes(attributes -> {
-                setNamedAttribute(project, attributes, MinecraftDistribution.ATTRIBUTE, MinecraftDistribution.CLIENT);
-                setNamedAttribute(project, attributes, Usage.USAGE_ATTRIBUTE, Usage.JAVA_RUNTIME);
-            });
-            if (usesLegacyNatives) {
-                if (mcpToolchainHooks.usesVanillaNativeLibraries(versionCapabilities.minecraftVersion())) {
-                    spec.getDependencies().add(project.getDependencyFactory()
-                            .create("net.neoforged:minecraft-dependencies:" + versionCapabilities.minecraftVersion())
-                            .capabilities(caps -> caps.requireCapability("net.neoforged:minecraft-dependencies-natives")));
-                }
-                mcpToolchainHooks.configureNativeLibraries(spec, project.getDependencyFactory(), versionCapabilities.minecraftVersion());
-            }
-        });
-        var nativesDirectory = run.getGameDirectory().map(dir -> dir.dir("natives"));
-        if (usesLegacyNatives && mcpToolchainHooks.requiresExplicitNativeLibraryPath(versionCapabilities.minecraftVersion())) {
-            var inheritedNativeLibraryPath = System.getProperty("java.library.path");
-            var nativeLibraryPath = nativesDirectory.map(directory -> inheritedNativeLibraryPath == null
-                    || inheritedNativeLibraryPath.isBlank()
-                            ? directory.getAsFile().getAbsolutePath()
-                            : directory.getAsFile().getAbsolutePath() + File.pathSeparator + inheritedNativeLibraryPath);
-            run.getSystemProperties().putAll(run.getType().zip(nativeLibraryPath, (runType, path) -> isClientRunType(runType) ? Map.of("java.library.path", path) : Map.of()));
-        }
-        var extractNativesTask = tasks.register(InternalModelHelper.nameOfRun(run, "extract", "natives"), ExtractNatives.class, task -> {
-            task.setGroup(branding.internalTaskGroup());
-            task.setDescription("Extracts native libraries for the " + run.getName() + " Minecraft run.");
-            task.getEnabledForRun().set(type.map(runType -> usesLegacyNatives && isClientRunType(runType)));
-            task.onlyIf(ignored -> task.getEnabledForRun().get());
-            task.getNativeLibraries().from(nativeLibraries);
-            task.getOutputDirectory().set(nativesDirectory);
-        });
 
         var prepareRunTask = tasks.register(InternalModelHelper.nameOfRun(run, "prepare", "run"), PrepareRun.class, task -> {
             task.setGroup(branding.internalTaskGroup());
@@ -477,15 +439,13 @@ public class ModDevRunWorkflow {
                 props = new HashMap<>(props);
                 return props;
             });
-            task.getSystemProperties().set(McpToolchainHooks.get(project).prepareRunSystemProperties(runSystemProperties));
+            task.getSystemProperties().set(runSystemProperties);
             task.getMainClass().set(run.getMainClass());
             task.getProgramArguments().set(run.getProgramArguments());
             task.getJvmArguments().set(run.getJvmArguments());
             task.getGameLogLevel().set(run.getLogLevel());
             task.getDevLogin().set(run.getDevLogin());
             task.getVersionCapabilities().set(versionCapabilities);
-            task.getSuppressXStartOnFirstThread().set(mcpToolchainHooks.usesLegacyAppleLwjgl2(versionCapabilities.minecraftVersion()));
-            task.dependsOn(extractNativesTask);
         });
         ideIntegration.runTaskOnProjectSync(prepareRunTask);
 
@@ -502,6 +462,7 @@ public class ModDevRunWorkflow {
             task.getVmArgsFile().set(prepareRunTask.get().getVmArgsFile().map(d -> d.getAsFile().getAbsolutePath()));
             task.getProgramArgsFile().set(prepareRunTask.get().getProgramArgsFile().map(d -> d.getAsFile().getAbsolutePath()));
             task.getEnvironment().set(run.getEnvironment());
+            task.getAssetProperties().set(assetPropertiesFile);
             task.getDiscoveryArgument().set(project.provider(modFoldersProvider::getArgument));
             task.getExpandArgFiles().set(expandArgFiles);
             task.getJavaExecutable().set(runtimeLauncher.map(
@@ -520,6 +481,7 @@ public class ModDevRunWorkflow {
             task.getGameDirectory().set(run.getGameDirectory());
 
             task.getEnvironmentProperty().set(run.getEnvironment());
+            task.getAssetProperties().set(assetPropertiesFile);
             if (expandArgFiles) {
                 // Old JVMs (before Java 9) cannot expand @argfiles themselves; the task reads them at execution time.
                 task.getVmArgsFile().set(prepareRunTask.get().getVmArgsFile());

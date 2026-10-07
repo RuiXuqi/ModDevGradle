@@ -1,6 +1,8 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import javax.inject.Inject;
+import net.neoforged.moddevgradle.internal.utils.OperatingSystem;
+import net.neoforged.moddevgradle.legacyforge.internal.LegacyMetadataTransform;
 import org.gradle.api.Action;
 import org.gradle.api.artifacts.CacheableRule;
 import org.gradle.api.artifacts.ComponentMetadataContext;
@@ -14,11 +16,13 @@ import org.gradle.api.attributes.DocsType;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.model.ObjectFactory;
+import org.jetbrains.annotations.ApiStatus;
 
 /** Adds the classifier variants consumed by the shared MCP workflow to Cleanroom's Maven module. */
 // Userdev/installer metadata arrives as params: reading it here via RepositoryResourceAccessor would re-download
 // the jars whenever the 24h external-resource cache expires, even with the rule result itself cached.
 @CacheableRule
+@ApiStatus.Internal
 public final class CleanroomMetadataTransform implements ComponentMetadataRule {
     static final String CAPABILITY_GROUP = "net.neoforged";
     static final String NATIVES_CAPABILITY = "neoforge-dependencies-natives";
@@ -36,7 +40,8 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
             String userdevConfigJson,
             String installerVersionJson) {
         this.objects = objects;
-        platform = NativePlatform.from(operatingSystem, architecture);
+        // Both dimensions arrive as enum names, encoded by PlatformMetadataRules when it registers this rule.
+        platform = NativePlatform.from(OperatingSystem.valueOf(operatingSystem), architecture);
         this.userdevConfigJson = userdevConfigJson;
         this.installerVersionJson = installerVersionJson;
     }
@@ -66,7 +71,7 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
             variant.withCapabilities(capabilities -> capabilities.addCapability("net.neoforged", "neoforge-moddev-config", id.getVersion()));
         });
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(userdev, installer, platform);
+        var selection = CleanroomLibraries.of(userdev, installer, platform);
         Action<DirectDependenciesMetadata> runtimeDependencies = dependencies -> addSelectedLibraries(
                 dependencies, selection.runtimeNormalLibraries(), selection.nativeLibraries(), true);
         Action<DirectDependenciesMetadata> compileDependencies = dependencies -> addSelectedLibraries(
@@ -105,12 +110,12 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
             variant.withFiles(files -> files.addFile(sourcesJarName, sourcesJarName));
         });
 
-        LegacyMetadataTransform.disableImplicitVariants(context);
+        LegacyMetadataTransform.disableImplicitVariants(context, "apiElements", "runtimeElements");
     }
 
     private static void addLwjglDependency(
             DirectDependenciesMetadata dependencies,
-            CleanroomRuntimeLibrarySelector.NativeDependency library,
+            LwjglNativeDependency library,
             boolean includeNative) {
         var variantName = CleanroomLwjglMetadataRule.variantName(
                 library.baseClassifier(), includeNative ? library.classifier() : null);
@@ -121,7 +126,7 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
     private static void addSelectedLibraries(
             DirectDependenciesMetadata dependencies,
             Iterable<String> normalLibraries,
-            Iterable<CleanroomRuntimeLibrarySelector.NativeDependency> nativeLibraries,
+            Iterable<LwjglNativeDependency> nativeLibraries,
             boolean includeNatives) {
         for (var library : normalLibraries) {
             dependencies.add(library);
@@ -133,7 +138,7 @@ public final class CleanroomMetadataTransform implements ComponentMetadataRule {
 
     private void addNativeLibrariesVariant(
             ComponentMetadataDetails details,
-            CleanroomRuntimeLibrarySelector.RuntimeSelection selection,
+            CleanroomLibraries selection,
             String version) {
         details.addVariant("modDevNativeLibraries", variant -> {
             variant.attributes(attributes -> {

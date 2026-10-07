@@ -5,19 +5,22 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import javax.inject.Inject;
 import net.neoforged.moddevgradle.legacyforge.tasks.RemapOperation;
+import org.gradle.api.GradleException;
 import org.gradle.api.artifacts.transform.InputArtifact;
 import org.gradle.api.artifacts.transform.TransformAction;
 import org.gradle.api.artifacts.transform.TransformOutputs;
 import org.gradle.api.artifacts.transform.TransformParameters;
-import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.FileSystemLocation;
 import org.gradle.api.provider.Provider;
-import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.provider.SetProperty;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.Nested;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.process.ExecOperations;
+import org.jetbrains.annotations.ApiStatus;
 
+@ApiStatus.Internal
 public abstract class RemappingTransform implements TransformAction<RemappingTransform.Parameters> {
     @InputArtifact
     @PathSensitive(PathSensitivity.NONE)
@@ -36,20 +39,20 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
         if (!inputFile.exists()) return;
 
         try {
-            var inspection = McpDependencyArtifactInspector.inspect(
-                    inputFile,
+            var mappedSourceNames = MappedSourceNames.forMappingFiles(
                     getParameters().getRemapOperation().getMappings().getFiles());
-            var declaredProvider = getParameters().getMixinProviders().getFiles().contains(inputFile);
-            var stripMixin = inspection.containsSpongePowered()
+            var scan = ModJarRemapScan.of(inputFile, mappedSourceNames);
+            var declaredProvider = getParameters().getMixinProviderFileNames().get().contains(inputFile.getName());
+            var stripMixin = scan.containsSpongePowered()
                     && !declaredProvider
-                    && !inspection.dedicatedSpongePoweredProvider();
+                    && !scan.dedicatedSpongePoweredProvider();
 
-            if (!inspection.needsRemap() && !stripMixin) {
+            if (!scan.needsRemap() && !stripMixin) {
                 outputs.file(inputFile);
                 return;
             }
             var mappedFile = outputs.file(inputFile.getName());
-            if (inspection.needsRemap()) {
+            if (scan.needsRemap()) {
                 getParameters().getRemapOperation().execute(getExecOperations(), inputFile, mappedFile);
             } else {
                 Files.copy(inputFile.toPath(), mappedFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
@@ -62,7 +65,7 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
                 MixinJarUtils.stripSpongePowered(mappedFile);
             }
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            throw new GradleException("Failed to remap dependency " + inputFile.getName() + " to MCP names.", e);
         }
     }
 
@@ -71,10 +74,12 @@ public abstract class RemappingTransform implements TransformAction<RemappingTra
         RemapOperation getRemapOperation();
 
         /**
-         * Jars declared via {@code mixinProvider}; exempt from sponge-strip.
+         * File names of the jars declared via {@code mixinProvider}, which are exempt from the sponge-strip. Names
+         * rather than the files themselves: the name is all the decision looks at, so a provider jar's content changing
+         * must not invalidate the remapping of every mod on the classpath, and the cache key has to cover the names the
+         * comparison actually uses.
          */
-        @InputFiles
-        @PathSensitive(PathSensitivity.NONE)
-        ConfigurableFileCollection getMixinProviders();
+        @Input
+        SetProperty<String> getMixinProviderFileNames();
     }
 }

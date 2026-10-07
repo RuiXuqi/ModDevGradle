@@ -18,18 +18,18 @@ final class VanillaMcpPlatformAdapter implements McpPlatformAdapter {
                 new ResolvedMcpPlatform.VanillaArtifacts(
                         "de.oceanlabs.mcp:mcp_config:" + version,
                         "de.oceanlabs.mcp:mcp_config:" + version + "@zip"),
-                new ResolvedMcpPlatform.StandardNeoFormRuntime(),
                 versionCapabilities,
-                new ResolvedMcpPlatform.JavaProfile(
-                        versionCapabilities.javaVersion(), versionCapabilities.javaVersion(), 0),
+                new ResolvedMcpPlatform.JavaProfile(versionCapabilities.javaVersion(), 0),
                 RunClasspathProfile.modFolders(),
-                "1.12.2".equals(versionCapabilities.minecraftVersion())
+                versionCapabilities.legacyLwjgl2Natives()
                         ? ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION
                         : ResolvedMcpPlatform.NativeProfile.VANILLA_EXTRACTION,
                 ResolvedMcpPlatform.UserdevProfile.standard(),
-                new ResolvedMcpPlatform.StandardRunProfile(),
-                ResolvedMcpPlatform.PlatformBehavior.standard(
-                        ResolvedMcpPlatform.DependencyCoremodDiscovery.NONE),
+                null, // There is no loader, so no legacy Forge launch environment either
+                ResolvedMcpPlatform.MixinProfile.standard(),
+                ResolvedMcpPlatform.DependencyCoremodDiscovery.NONE,
+                false,
+                false,
                 new ResolvedMcpPlatform.CompatibilityProfile(mcpMappings != null, false),
                 repositories(versionCapabilities, mcpMappings),
                 mcpMappings);
@@ -39,14 +39,14 @@ final class VanillaMcpPlatformAdapter implements McpPlatformAdapter {
             VersionCapabilitiesInternal versionCapabilities,
             @Nullable String mcpMappings) {
         if (mcpMappings == null) {
-            return "1.12.2".equals(versionCapabilities.minecraftVersion())
+            return versionCapabilities.legacyLwjgl2Natives()
                     ? List.of(
                             ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES,
                             ResolvedMcpPlatform.RequiredRepository.APPLE_SILICON_LWJGL2,
                             ResolvedMcpPlatform.RequiredRepository.JAVA_OBJECTIVE_C_BRIDGE)
                     : List.of(ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES);
         }
-        return "1.12.2".equals(versionCapabilities.minecraftVersion())
+        return versionCapabilities.legacyLwjgl2Natives()
                 ? List.of(
                         ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
                         ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES,

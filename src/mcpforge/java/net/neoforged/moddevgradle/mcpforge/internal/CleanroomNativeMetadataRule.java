@@ -11,21 +11,40 @@ import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.model.ObjectFactory;
+import org.jetbrains.annotations.ApiStatus;
 
 /** Exposes legacy launcher-native classifiers as extractable Gradle variants. */
 @CacheableRule
+@ApiStatus.Internal
 public final class CleanroomNativeMetadataRule implements ComponentMetadataRule {
     static final Attribute<String> CLASSIFIER_ATTRIBUTE = Attribute.of("net.neoforged.moddevgradle.cleanroom.native.classifier", String.class);
     static final String NATIVE_USAGE = "cleanroom-native";
+    /**
+     * The only module in Cleanroom's installer profile whose native jar has to be extracted to disk: MCP-era launchers
+     * load natives from a directory next to the game directory instead of off the classpath.
+     */
     static final List<String> MODULES = List.of("com.mojang:text2speech");
+    /**
+     * Every classifier spelling that can appear in a launcher {@code natives} map for {@link #MODULES}. Gradle
+     * resolves through a declared variant per classifier, and {@code NativePlatform.mappedNativeClassifier} hands
+     * the metadata value on verbatim rather than normalizing it, so a spelling missing from this list becomes an
+     * unresolvable dependency instead of falling back to something close enough.
+     */
     private static final List<String> CLASSIFIERS = List.of(
+            // The plain launcher spellings used by the 1.12.2-era metadata this fork reads.
             "natives-windows",
+            // ${arch} expansion: Architecture.launcherArch is "64", so a "natives-windows-${arch}" entry resolves
+            // to this (pinned by expandsArchitecturePlaceholderInMappedNativeClassifier).
             "natives-windows-64",
             "natives-linux",
             "natives-linux-64",
             "natives-osx",
             "natives-osx-64",
+            // Cleanroom's metadata pairs the launcher rule key "osx" with the LWJGL 3 spelling of macOS, and the
+            // value is used as-is (pinned by selectsMacosNativeClassifierWithoutNormalizingInstallerValue).
             "natives-macos",
+            // The Apple Silicon spelling of the same module; the installer metadata singles Apple Silicon out
+            // with "osx-arm64" rules, which NativePlatform.matches decodes into the ARM64 architecture.
             "natives-macos-arm64");
 
     private final ObjectFactory objects;

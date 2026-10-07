@@ -18,10 +18,12 @@ class CreateLaunchScriptTaskTest {
         Method method = CreateLaunchScriptTask.class.getDeclaredMethod("writeWindowsEnvironmentVariable", Map.Entry.class);
         method.setAccessible(true);
 
-        var escaped = (String) method.invoke(null, Map.entry("MCP_MAPPINGS", "C:\\Users\\A B\\mappings & data.zip"));
+        var escaped = (String) method.invoke(null, Map.entry("MCP_MAPPINGS", "C:\\Users\\A B\\map & 50% ^ data.zip"));
 
+        // cmd acts on none of & ^ | < > inside the quoted set form, so escaping them there only leaves stray carets in
+        // the value. % is the one character the batch parser still eats.
         assertThat(escaped)
-                .isEqualTo("set \"MCP_MAPPINGS=C:\\Users\\A B\\mappings ^& data.zip\"");
+                .isEqualTo("set \"MCP_MAPPINGS=C:\\Users\\A B\\map & 50%% ^ data.zip\"");
     }
 
     @Test
@@ -98,5 +100,31 @@ class CreateLaunchScriptTaskTest {
                 // The classpath must stay in the arg file: inlining it can exceed the 8191 character
                 // command line limit of Windows batch files.
                 .noneMatch(argument -> argument.contains("a.jar"));
+    }
+
+    @Test
+    void resolvesAssetPlaceholdersInTheEnvironmentWhileWritingTheScript() throws Exception {
+        var project = org.gradle.testfixtures.ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
+        project.getPlugins().apply("java");
+
+        var assetProperties = tempDir.resolve("assets.properties");
+        Files.writeString(assetProperties, "asset_index=1.12\nassets_root=/game/assets\n");
+
+        var task = project.getTasks().register("createLaunchScript", CreateLaunchScriptTask.class).get();
+        task.getJavaExecutable().set("/usr/bin/java");
+        task.getWorkingDirectory().set(tempDir.resolve("run").toString());
+        task.getClasspathArgsFile().set(tempDir.resolve("classpath.txt").toFile());
+        task.getLaunchScript().set(tempDir.resolve("runClient.script").toFile());
+        task.getVmArgsFile().set(tempDir.resolve("vmargs.txt").toString());
+        task.getProgramArgsFile().set(tempDir.resolve("programargs.txt").toString());
+        task.getDiscoveryArgument().set("-Dfml.modFolders=mymod%%classes");
+        task.getEnvironment().set(Map.of("assetIndex", "{asset_index}", "assetDirectory", "{assets_root}"));
+        task.getAssetProperties().set(assetProperties.toFile());
+
+        task.createScripts();
+
+        assertThat(Files.readString(task.getLaunchScript().get().getAsFile().toPath()))
+                .contains("1.12", "/game/assets")
+                .doesNotContain("{asset_index}", "{assets_root}");
     }
 }

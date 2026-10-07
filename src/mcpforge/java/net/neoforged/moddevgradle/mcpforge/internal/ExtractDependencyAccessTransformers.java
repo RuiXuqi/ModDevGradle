@@ -12,31 +12,25 @@ import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 import java.util.zip.ZipException;
 import org.gradle.api.DefaultTask;
+import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
-import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.OutputFile;
-import org.gradle.api.tasks.PathSensitive;
-import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Extracts Access Transformer {@code .cfg} files declared via the {@code FMLAT} manifest attribute in dependency jars.
- *
- * <p>FML's contract: a mod/coremod jar may carry {@code FMLAT: <space-separated cfg basenames>}, each at
- * {@code META-INF/<name>} inside the jar. Development runs do not discover ordinary classpath dependency jars as
- * FML mod candidates, so dependency ATs must be applied at build time. The extracted cfgs are fed into the
- * {@code accessTransformers} DataFileCollection so NFRT bakes them in via {@code --access-transformer}.
- *
- * <p>AT files use SRG member names. Their line endings are normalized and a missing final newline is added so files
- * can be merged without joining adjacent rules. NFRT renames SRG to MCP during recompilation.
+ * Development runs do not discover classpath dependency jars as FML mod candidates, so their ATs have to be applied at
+ * build time.
  */
+@ApiStatus.Internal
 public abstract class ExtractDependencyAccessTransformers extends DefaultTask {
     private static final Attributes.Name FMLAT = new Attributes.Name("FMLAT");
 
     /** Raw mod dependency jars to scan for {@code FMLAT} declarations. */
-    @InputFiles
-    @PathSensitive(PathSensitivity.NONE)
+    @Classpath
     public abstract ConfigurableFileCollection getDependencies();
 
     /** File containing all dependency AT rules. */
@@ -50,6 +44,10 @@ public abstract class ExtractDependencyAccessTransformers extends DefaultTask {
         var extracted = new ArrayList<ExtractedAccessTransformer>();
 
         for (var file : getDependencies().getFiles()) {
+            // FMLAT is a jar manifest attribute, so anything that is not a jar cannot declare one. The scan
+            // configuration extends the user's mod dependency buckets verbatim, which may legitimately carry
+            // directories or non-jar artifacts; refusing to build over those would punish the user for a file that
+            // could never have contributed an AT in the first place.
             if (file == null || !file.isFile() || !file.getName().toLowerCase(Locale.ROOT).endsWith(".jar")) {
                 continue;
             }
@@ -57,7 +55,10 @@ public abstract class ExtractDependencyAccessTransformers extends DefaultTask {
             try {
                 openedJar = new JarFile(file, false);
             } catch (ZipException ignored) {
-                // The configuration can contain non-jar files despite the extension; those are not AT candidates.
+                // Same reasoning one step further in: a .jar that will not open as a zip is either not a zip at all or
+                // is damaged, and this catch cannot tell the two apart. Staying silent is the right trade because a
+                // genuinely damaged dependency jar fails loudly in compilation or at runtime anyway, whereas failing
+                // here would turn any stray file on the scan classpath into a build error.
                 continue;
             }
             try (var jar = openedJar) {
@@ -76,8 +77,11 @@ public abstract class ExtractDependencyAccessTransformers extends DefaultTask {
                     }
                     var entry = jar.getEntry("META-INF/" + atName);
                     if (entry == null) {
-                        throw new IOException("Declared dependency AT not found: "
-                                + file.getName() + "!META-INF/" + atName);
+                        throw new InvalidUserCodeException("Mod dependency " + file.getName()
+                                + " declares the access transformer " + file.getName() + "!META-INF/" + atName
+                                + " in its FMLAT manifest attribute, but the jar does not contain that file. "
+                                + "The dependency is broken: use a version that ships the declared access transformer, "
+                                + "or report it to its author.");
                     }
                     String content;
                     try (InputStream in = jar.getInputStream(entry)) {

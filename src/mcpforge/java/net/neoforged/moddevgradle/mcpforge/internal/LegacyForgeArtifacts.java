@@ -2,11 +2,11 @@ package net.neoforged.moddevgradle.mcpforge.internal;
 
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 
-public final class LegacyForgeArtifacts {
+final class LegacyForgeArtifacts {
     private LegacyForgeArtifacts() {}
 
     static String userdevClassifier(VersionCapabilitiesInternal versionCapabilities) {
-        if ("1.12.2".equals(versionCapabilities.minecraftVersion())) {
+        if (versionCapabilities.forgeUserdev3()) {
             return "userdev3";
         }
         return "userdev";

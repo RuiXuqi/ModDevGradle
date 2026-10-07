@@ -7,14 +7,14 @@ import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class MixinCompilerArgsTest {
+class McpForgeMixinCompilerArgsTest {
     @TempDir
     Path tempDir;
 
     @Test
     void usesTheMcpSrgAnnotationProcessorContract() {
         var project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
-        var args = project.getObjects().newInstance(MixinCompilerArgs.class);
+        var args = project.getObjects().newInstance(McpForgeMixinCompilerArgs.class);
         var input = tempDir.resolve("named-to-srg.srg").toFile();
         var output = tempDir.resolve("mixin-output.srg").toFile();
         var refmap = tempDir.resolve("mixin.refmap.json").toFile();

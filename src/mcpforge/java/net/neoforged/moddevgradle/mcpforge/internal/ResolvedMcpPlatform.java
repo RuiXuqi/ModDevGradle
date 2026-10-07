@@ -1,71 +1,53 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.util.List;
-import java.util.Objects;
 import net.neoforged.moddevgradle.internal.RunClasspathProfile;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.jetbrains.annotations.Nullable;
 
+/**
+ * All information required to configure the selected platform.
+ *
+ * @param kind                            Selected platform. Artifacts, run environment and metadata handling all
+ *                                        follow from it.
+ * @param minecraftVersion                Minecraft version the platform targets.
+ * @param loaderVersion                   Version of the mod loader, or {@code null} for the vanilla MCP platform,
+ *                                        which has no loader.
+ * @param artifacts                       Coordinates of the platform's own artifacts.
+ * @param versionCapabilities             Capabilities of the targeted Minecraft version.
+ * @param javaProfile                     Java versions the tools, the runs and the project have to use.
+ * @param runtimeClasspath                How the development mod outputs are handed to the game loader.
+ * @param nativeProfile                   Where the native libraries of a run come from.
+ * @param userdevProfile                  How the platform's userdev metadata is interpreted.
+ * @param forge1122RunProfile             Coordinates exported to the legacy Forge 1.12.2 launch environment, or
+ *                                        {@code null} for platforms whose runs need no legacy launch variables.
+ * @param mixin                           How Mixin is wired into the runs.
+ * @param dependencyCoremods              How coremods declared by dependencies are discovered.
+ * @param runtimeModsOnDiscoveryPath      Whether mods on the runtime mod classpath are added to the run's mod
+ *                                        discovery path, which loaders with an isolated mod path need.
+ * @param mixinResourcesOnLaunchClasspath Whether the early Mixin run classpath is added to the launch classpath.
+ * @param compatibility                   Workarounds kept for compatibility with legacy tooling.
+ * @param requiredRepositories            Repositories the platform's artifacts have to be resolved from.
+ * @param mcpMappings                     MCP mappings coordinate requested by the user, or {@code null} for none.
+ */
 record ResolvedMcpPlatform(
         Kind kind,
         String minecraftVersion,
         @Nullable String loaderVersion,
         Artifacts artifacts,
-        NeoFormRuntimeRequirement neoFormRuntimeRequirement,
         VersionCapabilitiesInternal versionCapabilities,
         JavaProfile javaProfile,
         RunClasspathProfile runtimeClasspath,
         NativeProfile nativeProfile,
         UserdevProfile userdevProfile,
-        RunProfile runProfile,
-        PlatformBehavior behavior,
+        @Nullable Forge1122RunProfile forge1122RunProfile,
+        MixinProfile mixin,
+        DependencyCoremodDiscovery dependencyCoremods,
+        boolean runtimeModsOnDiscoveryPath,
+        boolean mixinResourcesOnLaunchClasspath,
         CompatibilityProfile compatibility,
         List<RequiredRepository> requiredRepositories,
         @Nullable String mcpMappings) {
-
-    ResolvedMcpPlatform {
-        Objects.requireNonNull(kind, "kind");
-        Objects.requireNonNull(minecraftVersion, "minecraftVersion");
-        Objects.requireNonNull(artifacts, "artifacts");
-        Objects.requireNonNull(neoFormRuntimeRequirement, "neoFormRuntimeRequirement");
-        Objects.requireNonNull(versionCapabilities, "versionCapabilities");
-        Objects.requireNonNull(javaProfile, "javaProfile");
-        Objects.requireNonNull(runtimeClasspath, "runtimeClasspath");
-        Objects.requireNonNull(nativeProfile, "nativeProfile");
-        Objects.requireNonNull(userdevProfile, "userdevProfile");
-        Objects.requireNonNull(runProfile, "runProfile");
-        Objects.requireNonNull(behavior, "behavior");
-        Objects.requireNonNull(compatibility, "compatibility");
-        requiredRepositories = List.copyOf(requiredRepositories);
-
-        var loaderPlatform = kind != Kind.VANILLA_MCP;
-        if (loaderPlatform && (loaderVersion == null || loaderVersion.isBlank())) {
-            throw new IllegalArgumentException(kind + " requires a loader version");
-        }
-        if (!loaderPlatform && loaderVersion != null) {
-            throw new IllegalArgumentException(kind + " cannot have a loader version");
-        }
-        if (loaderPlatform && !(artifacts instanceof LoaderArtifacts)) {
-            throw new IllegalArgumentException(kind + " requires loader artifacts");
-        }
-        if (!loaderPlatform && !(artifacts instanceof VanillaArtifacts)) {
-            throw new IllegalArgumentException(kind + " requires vanilla artifacts");
-        }
-        if ((kind == Kind.CLEANROOM || kind == Kind.FORGE || kind == Kind.NEOFORGE)
-                && "1.12.2".equals(minecraftVersion)
-                && !(neoFormRuntimeRequirement instanceof MinimumNeoFormRuntime)) {
-            throw new IllegalArgumentException(kind + " 1.12.2 requires a minimum NeoFormRuntime requirement");
-        }
-        if (runProfile instanceof Forge1122RunProfile
-                && (kind == Kind.CLEANROOM || kind == Kind.VANILLA_MCP || !"1.12.2".equals(minecraftVersion))) {
-            throw new IllegalArgumentException(kind + " cannot use the Forge 1.12.2 run profile");
-        }
-        if ((kind == Kind.FORGE || kind == Kind.NEOFORGE)
-                && "1.12.2".equals(minecraftVersion)
-                && !(runProfile instanceof Forge1122RunProfile)) {
-            throw new IllegalArgumentException(kind + " 1.12.2 requires the Forge 1.12.2 run profile");
-        }
-    }
     enum Kind {
         NEOFORGE,
         FORGE,
@@ -73,55 +55,37 @@ record ResolvedMcpPlatform(
         VANILLA_MCP
     }
 
+    /** Loader platforms and the vanilla MCP platform are assembled from completely different artifacts. */
     sealed interface Artifacts permits LoaderArtifacts, VanillaArtifacts {}
 
+    /**
+     * @param artifactNamePrefix         Prefix of the names given to the artifacts produced for the platform.
+     * @param platformDependencyNotation Coordinate of the loader itself.
+     * @param userdevArtifactNotation    Coordinate of the userdev archive carrying the platform metadata.
+     * @param installerArtifactNotation  Coordinate of the installer archive carrying the runtime library list.
+     */
     record LoaderArtifacts(
             String artifactNamePrefix,
             String platformDependencyNotation,
             String userdevArtifactNotation,
-            String installerArtifactNotation) implements Artifacts {
-        LoaderArtifacts {
-            Objects.requireNonNull(artifactNamePrefix, "artifactNamePrefix");
-            Objects.requireNonNull(platformDependencyNotation, "platformDependencyNotation");
-            Objects.requireNonNull(userdevArtifactNotation, "userdevArtifactNotation");
-            Objects.requireNonNull(installerArtifactNotation, "installerArtifactNotation");
-        }
-    }
+            String installerArtifactNotation) implements Artifacts {}
 
+    /**
+     * @param neoFormDependencyNotation Coordinate of the MCP config module that takes NeoForm's place.
+     * @param neoFormArtifactNotation   Coordinate of the MCP config archive itself.
+     */
     record VanillaArtifacts(
             String neoFormDependencyNotation,
-            String neoFormArtifactNotation) implements Artifacts {
-        VanillaArtifacts {
-            Objects.requireNonNull(neoFormDependencyNotation, "neoFormDependencyNotation");
-            Objects.requireNonNull(neoFormArtifactNotation, "neoFormArtifactNotation");
-        }
-    }
+            String neoFormArtifactNotation) implements Artifacts {}
 
-    sealed interface NeoFormRuntimeRequirement
-            permits StandardNeoFormRuntime, MinimumNeoFormRuntime {}
-
-    record StandardNeoFormRuntime() implements NeoFormRuntimeRequirement {}
-
-    record MinimumNeoFormRuntime(
-            String platformName,
-            String minimumVersion,
-            String recommendedVersion,
-            String requiredCapability) implements NeoFormRuntimeRequirement {
-        MinimumNeoFormRuntime {
-            Objects.requireNonNull(platformName, "platformName");
-            Objects.requireNonNull(minimumVersion, "minimumVersion");
-            Objects.requireNonNull(recommendedVersion, "recommendedVersion");
-            Objects.requireNonNull(requiredCapability, "requiredCapability");
-        }
-    }
-
-    record JavaProfile(int toolsJavaVersion, int runtimeJavaVersion, int minimumProjectJavaVersion) {
-        JavaProfile {
-            if (toolsJavaVersion < 0 || runtimeJavaVersion < 0 || minimumProjectJavaVersion < 0) {
-                throw new IllegalArgumentException("Java profile versions must not be negative");
-            }
-        }
-    }
+    /**
+     * @param javaVersion               Java version used to run the modding tools and the game. The platform can
+     *                                  require a newer JVM than the Minecraft version implies: Cleanroom runs 1.12.2
+     *                                  on Java 25, which {@link VersionCapabilitiesInternal} cannot express.
+     * @param minimumProjectJavaVersion Lowest Java version the project toolchain may use, or {@code 0} if the platform
+     *                                  puts no constraint on it.
+     */
+    record JavaProfile(int javaVersion, int minimumProjectJavaVersion) {}
 
     enum NativeProfile {
         VANILLA_EXTRACTION(true, true),
@@ -150,87 +114,36 @@ record ResolvedMcpPlatform(
         }
     }
 
-    enum UserdevMetadataSource {
-        STANDARD,
-        CLEANROOM_USERDEV_AND_INSTALLER
-    }
-
-    record UserdevProfile(
-            UserdevMetadataSource metadataSource,
-            @Nullable Integer specificationVersion,
-            boolean suppliesRunEnvironment) {
-        UserdevProfile {
-            Objects.requireNonNull(metadataSource, "metadataSource");
-            if (metadataSource == UserdevMetadataSource.CLEANROOM_USERDEV_AND_INSTALLER) {
-                if (specificationVersion == null || specificationVersion <= 0) {
-                    throw new IllegalArgumentException("Userdev and installer metadata requires a positive spec version");
-                }
-            } else if (specificationVersion != null) {
-                throw new IllegalArgumentException("Standard userdev metadata cannot declare a spec version");
-            }
-        }
-
+    /**
+     * @param specificationVersion   Specification version of the platform's own userdev and installer metadata, or
+     *                               {@code null} if the platform ships standard userdev metadata.
+     * @param suppliesRunEnvironment Whether that metadata also supplies the run environment.
+     */
+    record UserdevProfile(@Nullable Integer specificationVersion, boolean suppliesRunEnvironment) {
         static UserdevProfile standard() {
-            return new UserdevProfile(UserdevMetadataSource.STANDARD, null, false);
-        }
-
-        static UserdevProfile cleanroom(int specificationVersion, boolean suppliesRunEnvironment) {
-            return new UserdevProfile(
-                    UserdevMetadataSource.CLEANROOM_USERDEV_AND_INSTALLER,
-                    specificationVersion,
-                    suppliesRunEnvironment);
-        }
-
-        boolean usesCleanroomMetadata() {
-            return metadataSource == UserdevMetadataSource.CLEANROOM_USERDEV_AND_INSTALLER;
+            return new UserdevProfile(null, false);
         }
     }
 
-    sealed interface RunProfile permits StandardRunProfile, Forge1122RunProfile {}
+    /**
+     * @param forgeGroup   Group of the Forge artifact, exported to the legacy launch environment.
+     * @param forgeVersion Forge version without the Minecraft prefix, exported to the legacy launch environment.
+     */
+    record Forge1122RunProfile(String forgeGroup, String forgeVersion) {}
 
-    record StandardRunProfile() implements RunProfile {}
-
-    record Forge1122RunProfile(String forgeGroup, String forgeVersion) implements RunProfile {
-        Forge1122RunProfile {
-            Objects.requireNonNull(forgeGroup, "forgeGroup");
-            Objects.requireNonNull(forgeVersion, "forgeVersion");
-        }
-    }
-
-    record PlatformBehavior(
-            MixinProfile mixin,
-            DependencyCoremodDiscovery dependencyCoremods,
-            RunDiscoveryProfile runDiscovery) {
-        PlatformBehavior {
-            Objects.requireNonNull(mixin, "mixin");
-            Objects.requireNonNull(dependencyCoremods, "dependencyCoremods");
-            Objects.requireNonNull(runDiscovery, "runDiscovery");
-        }
-
-        static PlatformBehavior standard(DependencyCoremodDiscovery dependencyCoremods) {
-            return new PlatformBehavior(
-                    MixinProfile.standard(), dependencyCoremods, RunDiscoveryProfile.standard());
-        }
-    }
-
+    /**
+     * @param configSystemProperty          System property the loader reads the Mixin configs from, or {@code null} if
+     *                                      they have to be passed as program arguments instead.
+     * @param configsInJarManifestByDefault Whether the declared configs are written to the {@code MixinConfigs} jar
+     *                                      manifest attribute unless the build says otherwise. Only the Cleanroom
+     *                                      loader reads that attribute.
+     */
     record MixinProfile(
-            RuntimeMappingFormat runtimeMappingFormat,
-            @Nullable String configSystemProperty) {
-        MixinProfile {
-            Objects.requireNonNull(runtimeMappingFormat, "runtimeMappingFormat");
-            if (configSystemProperty != null && configSystemProperty.isBlank()) {
-                throw new IllegalArgumentException("Mixin config system property must not be blank");
-            }
-        }
-
+            @Nullable String configSystemProperty,
+            boolean configsInJarManifestByDefault) {
         static MixinProfile standard() {
-            return new MixinProfile(RuntimeMappingFormat.SRG, null);
+            return new MixinProfile(null, false);
         }
-    }
-
-    enum RuntimeMappingFormat {
-        SRG,
-        TSRG
     }
 
     enum DependencyCoremodDiscovery {
@@ -243,14 +156,10 @@ record ResolvedMcpPlatform(
         }
     }
 
-    record RunDiscoveryProfile(
-            boolean runtimeModsOnDiscoveryPath,
-            boolean mixinResourcesOnLaunchClasspath) {
-        static RunDiscoveryProfile standard() {
-            return new RunDiscoveryProfile(false, false);
-        }
-    }
-
+    /**
+     * @param forgeGradle2CacheEnabled           Whether the MCP data is mirrored into the ForgeGradle 2 cache layout.
+     * @param legacyForgeSplashWorkaroundEnabled Whether the 1.12.2 Forge splash screen is disabled for client runs.
+     */
     record CompatibilityProfile(
             boolean forgeGradle2CacheEnabled,
             boolean legacyForgeSplashWorkaroundEnabled) {}

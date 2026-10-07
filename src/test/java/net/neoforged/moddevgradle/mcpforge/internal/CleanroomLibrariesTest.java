@@ -6,21 +6,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import net.neoforged.moddevgradle.internal.utils.OperatingSystem;
+import org.gradle.api.GradleException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-class CleanroomRuntimeLibrarySelectorTest {
+class CleanroomLibrariesTest {
     @ParameterizedTest
     @CsvSource({
-            "Windows 11, amd64, natives-windows",
-            "Windows 11, aarch64, natives-windows-arm64",
-            "Linux, x86_64, natives-linux",
-            "Linux, arm64, natives-linux-arm64",
-            "Mac OS X, x86_64, natives-macos",
-            "Mac OS X, aarch64, natives-macos-arm64"
+            "WINDOWS, amd64, natives-windows",
+            "WINDOWS, aarch64, natives-windows-arm64",
+            "LINUX, x86_64, natives-linux",
+            "LINUX, arm64, natives-linux-arm64",
+            "MACOS, x86_64, natives-macos",
+            "MACOS, aarch64, natives-macos-arm64"
     })
-    void selectsOneLwjglNativePerModule(String osName, String osArch, String expectedClassifier) {
+    void selectsOneLwjglNativePerModule(OperatingSystem operatingSystem, String osArch, String expectedClassifier) {
         var userdev = new CleanroomMetadata.Userdev(
                 true,
                 "example:mcp:1",
@@ -31,17 +33,17 @@ class CleanroomRuntimeLibrarySelectorTest {
                 2);
         var installer = new CleanroomMetadata.Installer(lwjglNativeCandidates("lwjgl", "lwjgl-glfw"));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from(osName, osArch));
+                NativePlatform.from(operatingSystem, osArch));
 
         assertThat(selection.runtimeNormalLibraries()).isEmpty();
         assertThat(selection.nativeLibraries())
-                .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::baseNotation)
+                .extracting(LwjglNativeDependency::baseNotation)
                 .containsExactlyInAnyOrder("org.lwjgl:lwjgl:3.4.1", "org.lwjgl:lwjgl-glfw:3.4.1");
         assertThat(selection.nativeLibraries())
-                .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::classifier)
+                .extracting(LwjglNativeDependency::classifier)
                 .containsOnly(expectedClassifier);
     }
 
@@ -89,10 +91,10 @@ class CleanroomRuntimeLibrarySelectorTest {
                                 "allow",
                                 new CleanroomMetadata.OperatingSystem("osx-arm64"))))));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Mac OS X", "aarch64"));
+                NativePlatform.from(OperatingSystem.MACOS, "aarch64"));
 
         assertThat(selection.runtimeNormalLibraries())
                 .containsExactlyInAnyOrder(
@@ -100,7 +102,7 @@ class CleanroomRuntimeLibrarySelectorTest {
                         "com.mojang:authlib:1.5.25",
                         "com.paulscode:librarylwjglopenal:20100824",
                         "example:arm-mac:1")
-                .noneMatch(CleanroomRuntimeLibrarySelectorTest::isRuntimeExcludedLibrary)
+                .noneMatch(CleanroomLibrariesTest::isRuntimeExcludedLibrary)
                 .noneMatch(library -> library.startsWith("com.cleanroommc:cleanroom:"));
     }
 
@@ -134,15 +136,15 @@ class CleanroomRuntimeLibrarySelectorTest {
                                 "linux", "natives-linux",
                                 "windows", "natives-windows"))));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Windows 11", "amd64"));
+                NativePlatform.from(OperatingSystem.WINDOWS, "amd64"));
 
         assertThat(selection.runtimeNormalLibraries())
                 .containsExactly("com.mojang:text2speech:1.10.3");
         assertThat(selection.extractedNativeLibraries())
-                .containsExactly(new CleanroomRuntimeLibrarySelector.ExtractedNativeDependency(
+                .containsExactly(new ExtractedNativeDependency(
                         "com.mojang:text2speech:1.10.3",
                         "natives-windows"));
         assertThat(selection.nativeLibraries()).isEmpty();
@@ -157,13 +159,13 @@ class CleanroomRuntimeLibrarySelectorTest {
                         List.of(),
                         Map.of("windows", "natives-windows-${arch}"))));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Windows", "amd64"));
+                NativePlatform.from(OperatingSystem.WINDOWS, "amd64"));
 
         assertThat(selection.extractedNativeLibraries())
-                .containsExactly(new CleanroomRuntimeLibrarySelector.ExtractedNativeDependency(
+                .containsExactly(new ExtractedNativeDependency(
                         "com.mojang:text2speech:1",
                         "natives-windows-64"));
     }
@@ -177,10 +179,10 @@ class CleanroomRuntimeLibrarySelectorTest {
                         List.of(),
                         Map.of("windows", "natives-windows"))));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Linux", "amd64"));
+                NativePlatform.from(OperatingSystem.LINUX, "amd64"));
 
         assertThat(selection.runtimeNormalLibraries()).containsExactly("com.mojang:text2speech:1.10.3");
         assertThat(selection.extractedNativeLibraries()).isEmpty();
@@ -199,10 +201,10 @@ class CleanroomRuntimeLibrarySelectorTest {
                                 "windows", "natives-windows",
                                 "linux", "natives-linux"))));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Linux", "amd64"));
+                NativePlatform.from(OperatingSystem.LINUX, "amd64"));
 
         assertThat(selection.runtimeNormalLibraries()).isEmpty();
         assertThat(selection.extractedNativeLibraries()).isEmpty();
@@ -217,10 +219,10 @@ class CleanroomRuntimeLibrarySelectorTest {
                         List.of(),
                         Map.of("osx", "natives-osx"))));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Mac OS X", "amd64"));
+                NativePlatform.from(OperatingSystem.MACOS, "amd64"));
 
         assertThat(selection.runtimeNormalLibraries()).containsExactly("ca.weblite:java-objc-bridge:1.0.0");
         assertThat(selection.extractedNativeLibraries()).isEmpty();
@@ -234,13 +236,13 @@ class CleanroomRuntimeLibrarySelectorTest {
                         List.of(),
                         Map.of("osx", "natives-macos"))));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 emptyUserdev(),
                 installer,
-                NativePlatform.from("Mac OS X", "x86_64"));
+                NativePlatform.from(OperatingSystem.MACOS, "x86_64"));
 
         assertThat(selection.extractedNativeLibraries())
-                .containsExactly(new CleanroomRuntimeLibrarySelector.ExtractedNativeDependency(
+                .containsExactly(new ExtractedNativeDependency(
                         "com.mojang:text2speech:1.10.3",
                         "natives-macos"));
     }
@@ -262,25 +264,33 @@ class CleanroomRuntimeLibrarySelectorTest {
                                 "allow",
                                 new CleanroomMetadata.OperatingSystem("windows"))))));
 
-        assertThatThrownBy(() -> CleanroomRuntimeLibrarySelector.selectRuntime(
+        assertThatThrownBy(() -> CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Linux", "amd64")))
+                NativePlatform.from(OperatingSystem.LINUX, "amd64")))
                         .hasMessageContaining("natives-linux")
                         .hasMessageContaining("natives-windows");
     }
 
     @Test
-    void rejectsUnknownHostPlatforms() {
-        assertThatThrownBy(() -> NativePlatform.from("Plan 9", "amd64"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Plan 9");
-        assertThatThrownBy(() -> NativePlatform.from("Linux", "riscv64"))
-                .isInstanceOf(IllegalArgumentException.class)
+    void rejectsUnknownHostArchitectures() {
+        // Unknown operating systems are rejected by OperatingSystem.current(); only the architecture is parsed here.
+        assertThatThrownBy(() -> NativePlatform.from(OperatingSystem.LINUX, "riscv64"))
+                .isInstanceOf(GradleException.class)
                 .hasMessageContaining("riscv64");
-        assertThatThrownBy(() -> NativePlatform.from("Windows", "x86"))
-                .isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> NativePlatform.from(OperatingSystem.WINDOWS, "x86"))
+                .isInstanceOf(GradleException.class)
                 .hasMessageContaining("x86");
+    }
+
+    @Test
+    void mapsEveryHostOperatingSystemToANativeClassifier() {
+        var classifiers = new ArrayList<String>();
+        for (var operatingSystem : OperatingSystem.values()) {
+            classifiers.add(NativePlatform.from(operatingSystem, "amd64").classifier());
+        }
+
+        assertThat(classifiers).containsExactlyInAnyOrder("natives-windows", "natives-linux", "natives-macos");
     }
 
     @Test
@@ -294,10 +304,10 @@ class CleanroomRuntimeLibrarySelectorTest {
                 List.of("example:runtime:1", "com.cleanroommc:lwjglxx:1.1.21"),
                 2);
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 new CleanroomMetadata.Installer(List.of()),
-                NativePlatform.from("Windows", "amd64"));
+                NativePlatform.from(OperatingSystem.WINDOWS, "amd64"));
 
         assertThat(selection.runtimeNormalLibraries())
                 .containsExactly("example:runtime:1", "com.cleanroommc:lwjglxx:1.1.21");
@@ -317,27 +327,27 @@ class CleanroomRuntimeLibrarySelectorTest {
                 2);
         var installer = new CleanroomMetadata.Installer(lwjglNativeCandidates("lwjgl", "lwjgl-glfw"));
 
-        var selection = CleanroomRuntimeLibrarySelector.selectRuntime(
+        var selection = CleanroomLibraries.of(
                 userdev,
                 installer,
-                NativePlatform.from("Windows", "amd64"));
+                NativePlatform.from(OperatingSystem.WINDOWS, "amd64"));
 
         assertThat(selection.runtimeNormalLibraries()).containsExactly("example:runtime:1");
         assertThat(selection.compileNormalLibraries())
                 .containsExactly("example:runtime:1", "com.cleanroommc:lwjglx:1.0.0");
         assertThat(selection.nativeLibraries())
-                .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::baseNotation)
+                .extracting(LwjglNativeDependency::baseNotation)
                 .containsExactlyInAnyOrder("org.lwjgl:lwjgl:3.4.1", "org.lwjgl:lwjgl-glfw:3.4.1");
         assertThat(selection.nativeLibraries())
                 .filteredOn(dependency -> dependency.baseNotation().equals("org.lwjgl:lwjgl:3.4.1"))
-                .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::baseClassifier)
+                .extracting(LwjglNativeDependency::baseClassifier)
                 .containsExactly("unsafe");
         assertThat(selection.nativeLibraries())
                 .filteredOn(dependency -> dependency.baseNotation().equals("org.lwjgl:lwjgl-glfw:3.4.1"))
-                .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::baseClassifier)
+                .extracting(LwjglNativeDependency::baseClassifier)
                 .containsExactly((String) null);
         assertThat(selection.nativeLibraries())
-                .extracting(CleanroomRuntimeLibrarySelector.NativeDependency::classifier)
+                .extracting(LwjglNativeDependency::classifier)
                 .containsOnly("natives-windows");
     }
 

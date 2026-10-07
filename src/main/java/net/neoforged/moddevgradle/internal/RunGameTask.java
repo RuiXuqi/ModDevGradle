@@ -34,6 +34,16 @@ public abstract class RunGameTask extends JavaExec {
     public abstract MapProperty<String, String> getEnvironmentProperty();
 
     /**
+     * The asset properties written by NFRT. Declared as an input file so that the asset placeholders that legacy run
+     * templates use in their environment are only resolved once their producer has run.
+     *
+     * @see RunUtils#resolveAssetPlaceholders
+     */
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getAssetProperties();
+
+    /**
      * Only set when the runtime JVM cannot expand {@code @argfiles} itself (before Java 9).
      * When present, the task reads the file and applies its contents as JVM arguments at execution time.
      */
@@ -67,16 +77,16 @@ public abstract class RunGameTask extends JavaExec {
             throw new UncheckedIOException("Failed to create run directory", e);
         }
 
-        getEnvironment().putAll(getEnvironmentProperty().get());
+        getEnvironment().putAll(RunUtils.resolveAssetPlaceholders(getEnvironmentProperty().get(), getAssetProperties()));
 
         classpath(getClasspathProvider());
         setWorkingDir(runDir);
         try {
             if (getVmArgsFile().isPresent()) {
-                setJvmArgs(RunUtils.readArgFile(getVmArgsFile().get().getAsFile()));
+                setJvmArgs(RunUtils.readVmArgFile(getVmArgsFile().get().getAsFile()));
             }
             if (getProgramArgsFile().isPresent()) {
-                setArgs(RunUtils.readArgFile(getProgramArgsFile().get().getAsFile()));
+                setArgs(RunUtils.readProgramArgFile(getProgramArgsFile().get().getAsFile()));
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read prepared run argument files", e);

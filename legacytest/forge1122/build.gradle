@@ -3,7 +3,7 @@ plugins {
 }
 
 repositories {
-    // The Forge 1.12.2 smoke can use a locally published NFRT build until a compatible release is default.
+    // Lets the smoke test pick up a locally published NFRT build ahead of the default release.
     mavenLocal()
     maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
 }
@@ -12,10 +12,6 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(8)
     }
-}
-
-neoFormRuntime {
-    version = '2.0.41-legacy'
 }
 
 def dependencyAtJar = tasks.register('dependencyAtJar', Jar) {

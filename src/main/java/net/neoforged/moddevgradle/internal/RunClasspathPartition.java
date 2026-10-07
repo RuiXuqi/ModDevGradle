@@ -8,8 +8,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.jetbrains.annotations.ApiStatus;
 
 /** Immutable result of separating launch dependencies from discoverable mod outputs. */
+@ApiStatus.Internal
 record RunClasspathPartition(
         List<Path> launchClasspath,
         List<Path> discoveryPath,
@@ -17,11 +19,6 @@ record RunClasspathPartition(
         String discoveryValue) {
 
     private static final Comparator<Path> PATH_ORDER = Comparator.comparing(Path::toString);
-    RunClasspathPartition {
-        launchClasspath = List.copyOf(launchClasspath);
-        discoveryPath = List.copyOf(discoveryPath);
-    }
-
     static RunClasspathPartition create(
             RunClasspathProfile profile,
             Iterable<Path> runtimeClasspath,
@@ -60,17 +57,16 @@ record RunClasspathPartition(
         launchClasspath.addAll(normalizedAdditionalLaunchPaths);
         var sortedDiscoveryPaths = discoveryPaths.stream().sorted(PATH_ORDER).toList();
 
-        var discoveryValue = switch (profile.layout()) {
-            case MOD_FOLDERS -> normalizedModFolders.entrySet().stream()
-                    .flatMap(entry -> entry.getValue().stream()
-                            .map(path -> entry.getKey() + "%%" + path))
-                    .reduce((left, right) -> left + File.pathSeparator + right)
-                    .orElse("");
-            case ISOLATED_MOD_PATH -> sortedDiscoveryPaths.stream()
-                    .map(Path::toString)
-                    .reduce((left, right) -> left + File.pathSeparator + right)
-                    .orElse("");
-        };
+        var discoveryValue = profile.excludesModOutputs()
+                ? sortedDiscoveryPaths.stream()
+                        .map(Path::toString)
+                        .reduce((left, right) -> left + File.pathSeparator + right)
+                        .orElse("")
+                : normalizedModFolders.entrySet().stream()
+                        .flatMap(entry -> entry.getValue().stream()
+                                .map(path -> entry.getKey() + "%%" + path))
+                        .reduce((left, right) -> left + File.pathSeparator + right)
+                        .orElse("");
 
         return new RunClasspathPartition(
                 List.copyOf(launchClasspath),

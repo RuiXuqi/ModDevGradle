@@ -13,6 +13,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 import java.util.zip.CRC32;
+import org.gradle.api.InvalidUserCodeException;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -122,7 +123,7 @@ class ExtractDependencyAccessTransformersTest {
         task.getDependencies().from(dependency);
 
         assertThatThrownBy(task::extract)
-                .isInstanceOf(IOException.class)
+                .isInstanceOf(InvalidUserCodeException.class)
                 .hasMessageContaining("dependency.jar!META-INF/missing.cfg");
     }
 

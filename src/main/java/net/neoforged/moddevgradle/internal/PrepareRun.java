@@ -5,12 +5,16 @@ import org.gradle.api.GradleException;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.Optional;
+import org.gradle.work.DisableCachingByDefault;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * Prepare all files needed to run a particular flavor of the game.
  */
-abstract class PrepareRun extends PrepareRunOrTest {
+@ApiStatus.Internal
+@DisableCachingByDefault(because = "Writes argument files that reference absolute paths of the local machine")
+public abstract class PrepareRun extends PrepareRunOrTest {
     @Input
     public abstract Property<String> getRunType();
 

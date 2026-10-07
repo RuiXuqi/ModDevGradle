@@ -89,6 +89,15 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
     abstract MapProperty<String, String> getEnvironment();
 
     /**
+     * The asset properties written by NFRT, declared as an input file so this task never reads it before its producer ran.
+     *
+     * @see RunUtils#resolveAssetPlaceholders
+     */
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getAssetProperties();
+
+    /**
      * The Java executable to run the game with.
      */
     @Input
@@ -127,7 +136,7 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
         }
 
         var os = OperatingSystem.current();
-        var environment = getEnvironment().get();
+        var environment = RunUtils.resolveAssetPlaceholders(getEnvironment().get(), getAssetProperties());
         if (os == OperatingSystem.WINDOWS) {
             writeLaunchScriptForWindows(javaCommand, environment);
         } else {
@@ -163,11 +172,11 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
             File programArgsFile) throws IOException {
         var javaCommand = new ArrayList<String>();
         javaCommand.add(javaExecutable);
-        javaCommand.addAll(RunUtils.readArgFile(classpathArgsFile));
-        javaCommand.addAll(RunUtils.readArgFile(vmArgsFile));
+        javaCommand.addAll(RunUtils.readVmArgFile(classpathArgsFile));
+        javaCommand.addAll(RunUtils.readVmArgFile(vmArgsFile));
         javaCommand.add(modFoldersArgument);
         javaCommand.add(RunUtils.DEV_LAUNCH_MAIN_CLASS);
-        javaCommand.addAll(RunUtils.readArgFile(programArgsFile));
+        javaCommand.addAll(RunUtils.readProgramArgFile(programArgsFile));
         return javaCommand;
     }
 
@@ -240,15 +249,14 @@ abstract class CreateLaunchScriptTask extends DefaultTask {
         return "set \"" + escapeBatchEnvironmentValue(entry.getKey()) + "=" + escapeBatchEnvironmentValue(entry.getValue()) + "\"";
     }
 
+    /**
+     * Inside the quoted {@code set "K=V"} form, cmd does not treat {@code ^} as an escape character, and it does not act
+     * on {@code & | < >} or on quotes either -- the quotes around the assignment already take care of them. All of those
+     * therefore have to be written verbatim, and {@code %} is the only character left that needs doubling to survive the
+     * batch parser.
+     */
     private static String escapeBatchEnvironmentValue(String text) {
-        return text
-                .replace("^", "^^")
-                .replace("&", "^&")
-                .replace("|", "^|")
-                .replace("<", "^<")
-                .replace(">", "^>")
-                .replace("%", "%%")
-                .replace("\"", "^\"");
+        return text.replace("%", "%%");
     }
 
     private void writeLaunchScriptForUnix(List<String> javaCommand, Map<String, String> environment) throws IOException {

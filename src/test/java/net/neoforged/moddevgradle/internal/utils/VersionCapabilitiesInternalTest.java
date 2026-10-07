@@ -150,4 +150,21 @@ public class VersionCapabilitiesInternalTest {
         assertThat(VersionCapabilitiesInternal.ofNeoFormVersion(neoFormVersion).splitDataRuns())
                 .isTrue();
     }
+
+    @ParameterizedTest()
+    @CsvSource({
+            "1.12.2,true",
+            // 1.12.2 is the oldest supported version, so neither older nor newer versions get the legacy toolchain.
+            "1.12.1,false",
+            "1.7.10,false",
+            "1.13,false",
+            "1.20.1,false",
+            "1.21.4,false",
+    })
+    public void testLegacyToolchainCapabilities(String minecraftVersion, boolean legacy) {
+        var caps = VersionCapabilitiesInternal.ofMinecraftVersion(minecraftVersion);
+        assertThat(caps.legacyLwjgl2Natives()).isEqualTo(legacy);
+        assertThat(caps.forgeUserdev3()).isEqualTo(legacy);
+        assertThat(caps.legacyFmlLaunch()).isEqualTo(legacy);
+    }
 }

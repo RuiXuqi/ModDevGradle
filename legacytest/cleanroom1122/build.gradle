@@ -14,10 +14,6 @@ java {
     }
 }
 
-neoFormRuntime {
-    version = '2.0.41-legacy'
-}
-
 def cleanroomArtifactVersion = '0.6.10-alpha'
 def cleanroomMixinVersion = '0.20.13+mixin.0.8.7'
 def coreModPluginClass = 'cleanroomtest.coremod.CleanroomCorePlugin'
@@ -90,10 +86,17 @@ mcpForge {
 ext.coreModPluginPath = coreModPluginClass
 
 def reobfJar = tasks.named('reobfJar')
+def jarArchive = tasks.named('jar', Jar).flatMap { it.archiveFile }
 def dependencyAtArchive = dependencyAtJar.flatMap { it.archiveFile }
 def clientLaunchScript = tasks.named('createClientLaunchScript')
 def serverLaunchScript = tasks.named('createServerLaunchScript')
 def modDevDirectory = layout.buildDirectory.dir('moddev')
+// The launch scripts reference these argument files via @argfile parameters instead of inlining them.
+def runArgFiles = ['client', 'server'].collectMany { runName ->
+    ['RunVmArgs.txt', 'RunProgramArgs.txt'].collect { fileName ->
+        modDevDirectory.map { it.file(runName + fileName) }
+    }
+}
 def mainOutput = sourceSets.main.output
 def multiSourceOutput = sourceSets.multiSource.output
 def companionProject = project(':cleanroom1122companion')
@@ -114,6 +117,7 @@ tasks.register('verifyReobfJar') {
     dependsOn reobfJar
     def reobfArchive = reobfJar.flatMap { it.archiveFile }
     inputs.file(reobfArchive)
+    inputs.file(jarArchive)
     inputs.file(generatedMixinRefmap)
     inputs.file(generatedMixinMappings)
     doLast {
@@ -146,6 +150,15 @@ tasks.register('verifyReobfJar') {
             assert jar.getInputStream(jar.getEntry(mixinRefmapName)).bytes == generatedMixinRefmap.get().asFile.bytes
         }
 
+        // The refmap only makes sense for the reobfuscated production artifact, so the jar is the one place it has to
+        // appear: development runs must not see it (verifyRunLayout), while a published mod cannot work without it.
+        new java.util.jar.JarFile(jarArchive.get().asFile).withCloseable { jar ->
+            assert jar.getEntry(mixinRefmapName) != null:
+                'The built mod jar must contain the generated Mixin refmap'
+            assert jar.getInputStream(jar.getEntry(mixinRefmapName)).bytes == generatedMixinRefmap.get().asFile.bytes:
+                'The Mixin refmap in the mod jar differs from the Mixin AP output'
+        }
+
         def refmap = new groovy.json.JsonSlurper().parse(generatedMixinRefmap.get().asFile)
         def mixinMappings = refmap.mappings['cleanroomtest/mixin/CleanroomServerMixin']
         assert mixinMappings.tick == 'Lnet/minecraft/server/MinecraftServer;func_71217_p()V':
@@ -176,10 +189,10 @@ tasks.register('verifyAccessTransformers') {
 }
 
 tasks.register('verifyRunLayout') {
-    dependsOn clientLaunchScript, serverLaunchScript, 'prepareMixinRunResources'
+    dependsOn clientLaunchScript, serverLaunchScript, 'prepareClientRun', 'prepareServerRun', 'prepareMixinRunResources'
     inputs.files(clientLaunchScript, serverLaunchScript)
+    inputs.files(runArgFiles)
     inputs.files(mainOutput, multiSourceOutput, companionOutput)
-    inputs.file(runtimeMixinRefmap)
     inputs.dir(earlyMixinResources)
     doLast {
         def expectedOutputs = [
@@ -196,32 +209,39 @@ tasks.register('verifyRunLayout') {
         [multiSourceProbe, multiSourceMarker, companionProbe, companionMarker].each { output ->
             assert output.get().asFile.isFile(): "Cleanroom multi-output fixture did not build ${output.get().asFile}"
         }
-        assert runtimeMixinRefmap.get().asFile.isFile():
-            'Cleanroom development runs require the generated Mixin refmap in the resources output'
-        assert runtimeMixinRefmap.get().asFile.bytes == generatedMixinRefmap.get().asFile.bytes:
-            'Cleanroom development refmap differs from the Mixin AP output'
-        def earlyResourcesDirectory = earlyMixinResources.get().asFile
-        def earlyResourcePaths
-        java.nio.file.Files.walk(earlyResourcesDirectory.toPath()).withCloseable { paths ->
-            earlyResourcePaths = paths
-                .filter { java.nio.file.Files.isRegularFile(it) }
-                .map { earlyResourcesDirectory.toPath().relativize(it).toString().replace('\\', '/') }
-                .collect(java.util.stream.Collectors.toSet())
+        def relativeFilePaths = { File directory ->
+            java.nio.file.Files.walk(directory.toPath()).withCloseable { paths ->
+                paths
+                    .filter { java.nio.file.Files.isRegularFile(it) }
+                    .map { directory.toPath().relativize(it).toString().replace('\\', '/') }
+                    .collect(java.util.stream.Collectors.toSet())
+            }
         }
-        assert earlyResourcePaths == [mixinConfigName, mixinRefmapName] as Set:
-            "Cleanroom early Mixin resources must contain only the config and refmap: ${earlyResourcePaths}"
+        // The refmap must stay out of the development classpath; see McpForgeMixinExtension.
+        def runtimeResourcePaths = relativeFilePaths(mainResourcesDirectory.get().asFile)
+        assert runtimeResourcePaths.contains(mixinConfigName):
+            "Cleanroom development runs require the Mixin config in the resources output: ${runtimeResourcePaths}"
+        assert !runtimeResourcePaths.contains(mixinRefmapName):
+            "The Mixin refmap must stay out of the development resources output: ${runtimeResourcePaths}"
+        assert !runtimeMixinRefmap.get().asFile.exists():
+            "The Mixin refmap must stay out of ${runtimeMixinRefmap.get().asFile}"
+        def earlyResourcesDirectory = earlyMixinResources.get().asFile
+        def earlyResourcePaths = relativeFilePaths(earlyResourcesDirectory)
+        assert earlyResourcePaths == [mixinConfigName] as Set:
+            "Cleanroom early Mixin resources must contain only the config, never the refmap: ${earlyResourcePaths}"
         assert earlyResourcePaths.every { !it.endsWith('.class') }:
             'Cleanroom early Mixin resources must not contain project classes'
 
         def outputDirectory = modDevDirectory.get().asFile
+        def argFileCharsetName = java.nio.charset.Charset.defaultCharset().name()
         ['client', 'server'].each { runName ->
-            def classpathText = new File(outputDirectory, "${runName}RunClasspath.txt").getText(java.nio.charset.Charset.defaultCharset().name())
+            def classpathText = new File(outputDirectory, "${runName}RunClasspath.txt").getText(argFileCharsetName)
             def classpathArgument = classpathText.readLines()[1]
             if (classpathArgument.startsWith('"') && classpathArgument.endsWith('"')) {
                 classpathArgument = classpathArgument.substring(1, classpathArgument.length() - 1)
             }
-            def classpathFiles = classpathArgument
-                .replace('\\\\', '\\')
+            def unescapedClasspathArgument = classpathArgument.replace('\\\\', '\\')
+            def classpathFiles = unescapedClasspathArgument
                 .split(java.util.regex.Pattern.quote(File.pathSeparator))
                 .collect { new File(it) }
             def runtimeJarNames = classpathFiles.findAll { it.name.endsWith('.jar') }.collect { it.name } as Set
@@ -230,30 +250,41 @@ tasks.register('verifyRunLayout') {
                 scriptFile = new File(outputDirectory, "run${runName.capitalize()}.sh")
             }
             def scriptText = scriptFile.getText('UTF-8')
-            def count = { String value -> scriptText.split(java.util.regex.Pattern.quote(value), -1).length - 1 }
+            // Only the mod discovery argument is inlined into the launch script; every other launch argument lives in
+            // an @argfile that the JVM expands, so each assertion below has to search the file owning its value.
+            // Argument files escape backslashes, which is undone here to keep paths comparable with the script.
+            def vmArgsText = new File(outputDirectory, "${runName}RunVmArgs.txt").getText(argFileCharsetName).replace('\\\\', '\\')
+            def programArgsText = new File(outputDirectory, "${runName}RunProgramArgs.txt").getText(argFileCharsetName).replace('\\\\', '\\')
+            def occurrences = { String text, String value -> text.split(java.util.regex.Pattern.quote(value), -1).length - 1 }
+            def scriptCount = { String value -> occurrences(scriptText, value) }
+            def vmArgsCount = { String value -> occurrences(vmArgsText, value) }
+            // Absence has to be proven over the whole launch command, otherwise a value could hide in an argument file.
+            def launchCount = { String value ->
+                [scriptText, unescapedClasspathArgument, vmArgsText, programArgsText].sum { occurrences(it, value) }
+            }
             def coreModArgument = coreModPluginClass
 
-            assert count('-Dcrl.dev.extrapath=') == 1: "${runName} script must define crl.dev.extrapath exactly once"
-            assert count("-Dfml.coreMods.load=${coreModArgument}") == 1:
-                "${runName} script must load the project coremod exactly once"
-            assert count("-Dcrl.dev.mixin=${mixinConfigName}") == 1:
-                "${runName} script must configure the Cleanroom development Mixin exactly once"
-            assert count('--mixin.config') == 0:
-                "${runName} script must not defer Cleanroom Mixin configuration to FMLTweaker"
+            assert scriptCount('-Dcrl.dev.extrapath=') == 1: "${runName} script must define crl.dev.extrapath exactly once"
+            assert vmArgsCount("-Dfml.coreMods.load=${coreModArgument}") == 1:
+                "${runName} VM arguments must load the project coremod exactly once"
+            assert vmArgsCount("-Dcrl.dev.mixin=${mixinConfigName}") == 1:
+                "${runName} VM arguments must configure the Cleanroom development Mixin exactly once"
+            assert launchCount('--mixin.config') == 0:
+                "${runName} run must not defer Cleanroom Mixin configuration to FMLTweaker"
             assert !runtimeJarNames.contains('cleanroom-dependency-at.jar'):
                 "${runName} system classpath must not parent-load the dependency coremod"
-            assert count('cleanroom-dependency-at.jar') == 1:
+            assert scriptCount('cleanroom-dependency-at.jar') == 1:
                 "${runName} dependency coremod must appear once in crl.dev.extrapath"
-            assert !scriptText.contains('-Dfml.modFolders='): "${runName} script must not use fml.modFolders"
+            assert launchCount('-Dfml.modFolders=') == 0: "${runName} run must not use fml.modFolders"
             allModOutputs.each { output ->
                 def outputPath = output.absolutePath
                 def escapedOutputPath = outputPath.replace('\\', '\\\\')
                 assert !classpathText.contains(escapedOutputPath): "${outputPath} remained on the ${runName} system classpath"
-                assert count(outputPath) == 1: "${outputPath} must appear once in the ${runName} discovery path"
+                assert scriptCount(outputPath) == 1: "${outputPath} must appear once in the ${runName} discovery path"
             }
             assert classpathFiles.contains(earlyResourcesDirectory):
                 "${runName} system classpath must contain the early Mixin resource directory"
-            assert count(earlyResourcesDirectory.absolutePath) == 1:
+            assert launchCount(earlyResourcesDirectory.absolutePath) == 1:
                 "${runName} early Mixin resources must appear only on the system classpath"
 
             def nativeJarNames = runtimeJarNames.findAll { it ==~ /lwjgl(?:-[a-z0-9]+)*-3\.4\.1-natives-.+\.jar/ } as Set
@@ -283,8 +314,10 @@ tasks.register('verifyRunLayout') {
                     zip.getEntry('org/spongepowered/asm/launch/MixinBootstrap.class') != null
                 }
             }
-            assert mixinProviders*.name.any { it.startsWith('sponge-mixin-') }:
-                "${runName} must retain the dedicated SpongePowered Mixin provider"
+            // Cleanroom 0.6.10 ships its Mixin fork as cleanmix instead of depending on sponge-mixin.
+            def mixinProviderNames = mixinProviders*.name
+            assert mixinProviderNames.size() == 1 && mixinProviderNames.every { it.startsWith('cleanmix-') }:
+                "${runName} must retain exactly one dedicated Mixin provider, Cleanroom's cleanmix: ${mixinProviderNames}"
         }
     }
 }

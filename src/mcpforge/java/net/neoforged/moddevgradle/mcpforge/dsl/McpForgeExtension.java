@@ -25,20 +25,49 @@ public abstract class McpForgeExtension extends ModDevExtension {
         this.project = project;
     }
 
-    /** Coordinates of jars that ARE the Mixin provider (exempt from bundled-spongepowered stripping). */
+    /**
+     * Coordinates of the jars that supply the Mixin runtime.
+     * <p>
+     * Mod dependencies that bundle {@code org.spongepowered.asm.*} themselves have those classes removed while they are
+     * remapped, so that an old bundled copy cannot shadow the Mixin version the workspace is meant to use. The jars
+     * declared here are the ones that are meant to supply it, and are left as they are.
+     */
     public abstract ListProperty<String> getMixinProviders();
 
-    /** Declares a jar as the Mixin provider (e.g. {@code mixinProvider 'zone.rong:mixinbooter:10.7'}). */
+    /**
+     * Declares a jar as a supplier of the Mixin runtime.
+     * <p>
+     * For example:
+     * <code>
+     * mixinProvider 'zone.rong:mixinbooter:10.7'
+     * </code>
+     *
+     * @see #getMixinProviders()
+     */
     public void mixinProvider(String notation) {
         getMixinProviders().add(notation);
     }
 
-    /** Shorthand for {@code enable { forgeVersion = '...' }. */
+    /**
+     * Enables modding for the main source set using the given Forge version.
+     * <p>
+     * Shorthand for:
+     * <code>
+     * enable { forgeVersion = '...' }
+     * </code>
+     */
     public void setVersion(String version) {
         enable(settings -> settings.setForgeVersion(version));
     }
 
-    /** Shorthand for {@code enable { mcpVersion = '...' }. */
+    /**
+     * Enables modding for the main source set in vanilla MCP mode.
+     * <p>
+     * Shorthand for:
+     * <code>
+     * enable { mcpVersion = '...' }
+     * </code>
+     */
     public void setMcpVersion(String version) {
         enable(settings -> settings.setMcpVersion(version));
     }

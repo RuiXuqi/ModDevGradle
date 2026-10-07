@@ -1,4 +1,4 @@
-package net.neoforged.moddevgradle.internal;
+package net.neoforged.moddevgradle.mcpforge.internal;
 
 import java.io.Serializable;
 import java.util.List;
@@ -13,22 +13,30 @@ import org.gradle.api.file.DuplicatesStrategy;
 import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
-import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputDirectory;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
+@ApiStatus.Internal
 @DisableCachingByDefault(because = "Extracted native libraries are runtime-specific and inexpensive to recreate")
 public abstract class ExtractNatives extends DefaultTask {
     private final ArchiveOperations archiveOperations;
     private final FileSystemOperations fileSystemOperations;
 
-    @Classpath
+    /**
+     * The native jars to extract. Their file names are part of the contract, because that is what
+     * {@link #getExtractionOverrides()} matches on, so they are fingerprinted rather than normalized away the way
+     * {@code @Classpath} would.
+     */
     @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
     @SkipWhenEmpty
     public abstract ConfigurableFileCollection getNativeLibraries();
 
@@ -54,10 +62,6 @@ public abstract class ExtractNatives extends DefaultTask {
 
     @TaskAction
     public void extract() {
-        if (!getEnabledForRun().get()) {
-            return;
-        }
-
         var overrides = getExtractionOverrides().get();
 
         fileSystemOperations.delete(spec -> spec.delete(getOutputDirectory()));
@@ -100,11 +104,7 @@ public abstract class ExtractNatives extends DefaultTask {
 
     /**
      * Adjusts the extraction of a single native jar.
-     *
-     * <p>The jar is extracted in two passes: the first pass extracts all entries except the keys of
-     * {@code renames}, the second pass extracts only {@code secondPassIncludes}, applying {@code renames}
-     * to the extracted entries. Entries extracted in the second pass overwrite first-pass results.
-     *
+     * 
      * @param jarFileName        the file name of the native jar this override applies to
      * @param secondPassIncludes entries to extract in the second pass, overwriting first-pass results
      * @param renames            entry renames applied during the second pass; the keys are excluded from the first pass

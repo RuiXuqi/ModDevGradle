@@ -12,10 +12,12 @@ import org.gradle.api.provider.Property;
 public abstract class NeoFormRuntimeExtension {
     public static final String NAME = "neoFormRuntime";
 
-    private static final String DEFAULT_NFRT_VERSION = "2.0.41-legacy";
+    private static final String DEFAULT_NFRT_MODULE = "io.github.ruixuqi:neoform-runtime";
+    private static final String DEFAULT_NFRT_VERSION = "2.0.52-legacy";
 
     @Inject
     public NeoFormRuntimeExtension(Project project) {
+        getModule().convention(PropertyUtils.getStringProperty(project, "neoForge.neoFormRuntime.module").orElse(DEFAULT_NFRT_MODULE));
         getVersion().convention(PropertyUtils.getStringProperty(project, "neoForge.neoFormRuntime.version").orElse(DEFAULT_NFRT_VERSION));
         getUseEclipseCompiler().convention(PropertyUtils.getBooleanProperty(project, "neoForge.neoFormRuntime.useEclipseCompiler").orElse(false));
         getEnableCache().convention(PropertyUtils.getBooleanProperty(project, "neoForge.neoFormRuntime.enableCache").orElse(true));
@@ -23,6 +25,17 @@ public abstract class NeoFormRuntimeExtension {
         getAnalyzeCacheMisses().convention(PropertyUtils.getBooleanProperty(project, "neoForge.neoFormRuntime.analyzeCacheMisses").orElse(false));
         getLauncherManifestUrl().convention(PropertyUtils.getStringProperty(project, "neoForge.neoFormRuntime.launcherManifestUrl"));
     }
+
+    /**
+     * Overrides the Maven module NFRT is resolved from, given as {@code group:name}. This fork publishes its own NFRT
+     * builds, because the MCP toolchain needs legacy MCP support that upstream NFRT does not have yet; point this at
+     * {@code net.neoforged:neoform-runtime} to go back to the upstream releases. Note that the MCP toolchain then loses
+     * the {@code --mcp-mappings} and {@code --repository} options it relies on.
+     * <p>
+     * <b>Default:</b> {@code io.github.ruixuqi:neoform-runtime}<br>
+     * <b>Gradle property:</b> {@code neoForge.neoFormRuntime.module}.
+     */
+    public abstract Property<String> getModule();
 
     /**
      * Overrides the version of NFRT to use. This is an advanced feature. This plugin will default to a

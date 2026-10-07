@@ -6,11 +6,13 @@ import org.gradle.api.artifacts.CacheableRule;
 import org.gradle.api.artifacts.ComponentMetadataContext;
 import org.gradle.api.artifacts.ComponentMetadataRule;
 import org.gradle.api.artifacts.DirectDependencyMetadata;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Normalizes old Forge library metadata that predates today's Maven Central coordinates or only
  * exists as jar-only artifacts on Forge's Maven. Applies to all 1.12.2 Forge versions (2847+).
  */
+@ApiStatus.Internal
 @CacheableRule
 public class LegacyForgeLibraryMetadataRule implements ComponentMetadataRule {
     private static final String SCALA_PLUGINS_GROUP = "org.scala-lang.plugins";

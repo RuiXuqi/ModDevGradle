@@ -27,21 +27,21 @@ final class ForgeMcpPlatformAdapter implements McpPlatformAdapter {
                         module,
                         LegacyForgeArtifacts.userdevNotation(groupId, version, versionCapabilities),
                         module + ":installer"),
-                createNeoFormRuntimeRequirement(versionCapabilities),
                 versionCapabilities,
-                new ResolvedMcpPlatform.JavaProfile(
-                        versionCapabilities.javaVersion(), versionCapabilities.javaVersion(), 0),
+                new ResolvedMcpPlatform.JavaProfile(versionCapabilities.javaVersion(), 0),
                 RunClasspathProfile.modFolders(),
                 ResolvedMcpPlatform.NativeProfile.LEGACY_LWJGL2_EXTRACTION,
                 ResolvedMcpPlatform.UserdevProfile.standard(),
-                createRunProfile(versionCapabilities, version),
-                ResolvedMcpPlatform.PlatformBehavior.standard(
-                        versionCapabilities.modLocatorRework()
-                                ? ResolvedMcpPlatform.DependencyCoremodDiscovery.NONE
-                                : ResolvedMcpPlatform.DependencyCoremodDiscovery.MANIFEST_SCAN),
+                createForge1122RunProfile(versionCapabilities, version),
+                ResolvedMcpPlatform.MixinProfile.standard(),
+                versionCapabilities.modLocatorRework()
+                        ? ResolvedMcpPlatform.DependencyCoremodDiscovery.NONE
+                        : ResolvedMcpPlatform.DependencyCoremodDiscovery.MANIFEST_SCAN,
+                false,
+                false,
                 new ResolvedMcpPlatform.CompatibilityProfile(
                         mcpMappings != null,
-                        "1.12.2".equals(versionCapabilities.minecraftVersion())),
+                        versionCapabilities.legacyFmlLaunch()),
                 List.of(
                         ResolvedMcpPlatform.RequiredRepository.MAVEN_CENTRAL,
                         ResolvedMcpPlatform.RequiredRepository.MOJANG_LIBRARIES,
@@ -51,23 +51,11 @@ final class ForgeMcpPlatformAdapter implements McpPlatformAdapter {
                 mcpMappings);
     }
 
-    private static ResolvedMcpPlatform.NeoFormRuntimeRequirement createNeoFormRuntimeRequirement(
-            VersionCapabilitiesInternal versionCapabilities) {
-        if (!"1.12.2".equals(versionCapabilities.minecraftVersion())) {
-            return new ResolvedMcpPlatform.StandardNeoFormRuntime();
-        }
-        return new ResolvedMcpPlatform.MinimumNeoFormRuntime(
-                "Forge 1.12.2",
-                "2.0.20",
-                "2.0.41-legacy",
-                "legacy MCP and Forge userdev3 support");
-    }
-
-    private ResolvedMcpPlatform.RunProfile createRunProfile(
+    private @Nullable ResolvedMcpPlatform.Forge1122RunProfile createForge1122RunProfile(
             VersionCapabilitiesInternal versionCapabilities,
             String version) {
-        if (!"1.12.2".equals(versionCapabilities.minecraftVersion())) {
-            return new ResolvedMcpPlatform.StandardRunProfile();
+        if (!versionCapabilities.legacyFmlLaunch()) {
+            return null;
         }
         var separator = version.indexOf('-');
         var forgeVersion = separator >= 0 ? version.substring(separator + 1) : version;

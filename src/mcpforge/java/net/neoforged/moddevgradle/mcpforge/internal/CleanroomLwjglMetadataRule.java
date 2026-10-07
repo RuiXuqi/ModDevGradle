@@ -11,12 +11,17 @@ import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.model.ObjectFactory;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** Exposes Cleanroom's LWJGL base jar and selected native as Gradle variants. */
 @CacheableRule
+@ApiStatus.Internal
 public final class CleanroomLwjglMetadataRule implements ComponentMetadataRule {
     static final Attribute<String> VARIANT_ATTRIBUTE = Attribute.of("net.neoforged.moddevgradle.cleanroom.lwjgl.variant", String.class);
+    /**
+     * The LWJGL 3 modules Cleanroom ships, each of which needs its own base jar plus exactly one native jar.
+     */
     static final List<String> MODULE_NAMES = List.of(
             "lwjgl",
             "lwjgl-glfw",

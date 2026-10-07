@@ -6,10 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
-import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -17,27 +15,26 @@ import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 
-class McpDependencyArtifactInspectorTest {
+class ModJarRemapScanTest {
     @TempDir
     Path tempDir;
 
     @Test
-    void neutralLibraryDoesNotNeedRemappingOrDiscovery() throws Exception {
-        var jar = writeClassJar("neutral.jar", classBytes("example/Library", "ordinaryMethod", false));
-        var mappings = writeMappings();
+    void neutralLibraryDoesNotNeedRemapping() throws Exception {
+        var jar = writeClassJar("neutral.jar", classBytes("example/Library", "ordinaryMethod"));
 
-        var inspection = McpDependencyArtifactInspector.inspect(jar.toFile(), List.of(mappings.toFile()));
+        var scan = scan(jar);
 
-        assertThat(inspection.needsRemap()).isFalse();
+        assertThat(scan.needsRemap()).isFalse();
     }
 
     @Test
     void mappedSrgMemberTriggersRemapping() throws Exception {
-        var jar = writeClassJar("srg-mod.jar", classBytes("example/SrgMod", "func_12345_a", false));
+        var jar = writeClassJar("srg-mod.jar", classBytes("example/SrgMod", "func_12345_a"));
 
-        var inspection = McpDependencyArtifactInspector.inspect(jar.toFile(), List.of(writeMappings().toFile()));
+        var scan = scan(jar);
 
-        assertThat(inspection.needsRemap()).isTrue();
+        assertThat(scan.needsRemap()).isTrue();
     }
 
     @Test
@@ -53,9 +50,9 @@ class McpDependencyArtifactInspectorTest {
         writer.visitEnd();
         var jar = writeClassJar("string-constant.jar", writer.toByteArray());
 
-        var inspection = McpDependencyArtifactInspector.inspect(jar.toFile(), List.of(writeMappings().toFile()));
+        var scan = scan(jar);
 
-        assertThat(inspection.needsRemap()).isFalse();
+        assertThat(scan.needsRemap()).isFalse();
     }
 
     @Test
@@ -65,46 +62,20 @@ class McpDependencyArtifactInspectorTest {
             writeEntry(
                     output,
                     "org/spongepowered/asm/launch/MixinBootstrap.class",
-                    classBytes("org/spongepowered/asm/launch/MixinBootstrap", "boot", false));
+                    classBytes("org/spongepowered/asm/launch/MixinBootstrap", "boot"));
             writeEntry(
                     output,
                     "org/spongepowered/tools/agent/MixinAgent.class",
-                    classBytes("org/spongepowered/tools/agent/MixinAgent", "run", false));
+                    classBytes("org/spongepowered/tools/agent/MixinAgent", "run"));
         }
 
-        var inspection = McpDependencyArtifactInspector.inspect(jar.toFile(), List.of(writeMappings().toFile()));
+        var scan = scan(jar);
 
-        assertThat(inspection.dedicatedSpongePoweredProvider()).isTrue();
+        assertThat(scan.dedicatedSpongePoweredProvider()).isTrue();
     }
 
-    @Test
-    void forgeModAnnotationTriggersDiscovery() throws Exception {
-        var jar = writeClassJar("annotated-mod.jar", classBytes("example/AnnotatedMod", "run", true));
-
-        assertThat(McpDependencyArtifactInspector.isDiscoverableMod(jar.toFile())).isTrue();
-    }
-
-    @Test
-    void mcmodMetadataTriggersDiscovery() throws Exception {
-        var jar = tempDir.resolve("metadata-mod.jar");
-        try (var output = new JarOutputStream(Files.newOutputStream(jar))) {
-            writeEntry(output, "mcmod.info", new byte[] { 1 });
-        }
-
-        assertThat(McpDependencyArtifactInspector.isDiscoverableMod(jar.toFile())).isTrue();
-    }
-
-    @Test
-    void coremodManifestTriggersDiscovery() throws Exception {
-        var manifest = new Manifest();
-        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        manifest.getMainAttributes().putValue("FMLCorePlugin", "example.CorePlugin");
-        var jar = tempDir.resolve("coremod.jar");
-        try (var output = new JarOutputStream(Files.newOutputStream(jar), manifest)) {
-            writeEntry(output, "marker.txt", new byte[] { 1 });
-        }
-
-        assertThat(McpDependencyArtifactInspector.isDiscoverableMod(jar.toFile())).isTrue();
+    private ModJarRemapScan scan(Path jar) throws Exception {
+        return ModJarRemapScan.of(jar.toFile(), MappedSourceNames.forMappingFiles(List.of(writeMappings().toFile())));
     }
 
     private Path writeMappings() throws Exception {
@@ -128,12 +99,9 @@ class McpDependencyArtifactInspectorTest {
         return jar;
     }
 
-    private static byte[] classBytes(String name, String methodName, boolean annotatedMod) {
+    private static byte[] classBytes(String name, String methodName) {
         var writer = new ClassWriter(0);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, name, null, "java/lang/Object", null);
-        if (annotatedMod) {
-            writer.visitAnnotation("Lnet/minecraftforge/fml/common/Mod;", true).visitEnd();
-        }
         var method = writer.visitMethod(Opcodes.ACC_PUBLIC, methodName, "()V", null, null);
         method.visitCode();
         method.visitInsn(Opcodes.RETURN);

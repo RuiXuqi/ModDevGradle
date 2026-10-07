@@ -198,8 +198,8 @@ final class IntelliJIntegration extends IdeIntegration {
         }
         appRun.setModuleName(getIntellijModuleName(project, sourceSet));
         appRun.setWorkingDirectory(run.getGameDirectory().get().getAsFile().getAbsolutePath());
-        var modFoldersProvider = getModFoldersProvider(project, outputDirectory, run.getLoadedMods(), null, classpath);
-        appRun.setEnvs(RunUtils.replaceModClassesEnv(run, modFoldersProvider));
+        var modFoldersProvider = getModFoldersProvider(project, outputDirectory, run.getLoadedMods(), null, classpath, run);
+        appRun.setEnvs(RunUtils.resolveIdeEnvironment(run, modFoldersProvider, prepareTask.getAssetProperties()));
         appRun.setJvmArgs(
                 RunUtils.escapeJvmArg(RunUtils.getArgFileParameter(prepareTask.getVmArgsFile().get()))
                         + " "
@@ -253,14 +253,15 @@ final class IntelliJIntegration extends IdeIntegration {
             @Nullable Function<Project, File> outputDirectory,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod) {
-        return getModFoldersProvider(project, outputDirectory, modsProvider, testedMod, RunClasspathProfile.modFolders());
+        return getModFoldersProvider(project, outputDirectory, modsProvider, testedMod, RunClasspathProfile.modFolders(), null);
     }
 
     private static ModFoldersProvider getModFoldersProvider(Project project,
             @Nullable Function<Project, File> outputDirectory,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod,
-            RunClasspathProfile classpath) {
+            RunClasspathProfile classpath,
+            @Nullable RunModel run) {
         Provider<Map<String, ModFolder>> folders;
         if (outputDirectory != null) {
             folders = RunUtils.buildModFolders(project, modsProvider, testedMod, (sourceSet, output) -> {
@@ -273,9 +274,9 @@ final class IntelliJIntegration extends IdeIntegration {
 
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(folders);
-        modFoldersProvider.getLayout().set(classpath.layout());
+        modFoldersProvider.getExcludesModOutputs().set(classpath.excludesModOutputs());
         modFoldersProvider.getDiscoveryProperty().set(classpath.discoveryProperty());
-        RunUtils.configureAdditionalRunPaths(project, modFoldersProvider);
+        RunUtils.configureAdditionalRunPaths(modFoldersProvider, run);
         return modFoldersProvider;
     }
 

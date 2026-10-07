@@ -1,26 +1,21 @@
 package net.neoforged.moddevgradle.internal;
 
-import java.util.Objects;
+import org.jetbrains.annotations.ApiStatus;
 
-/** Platform-provided configuration for exposing development mod outputs to the game loader. */
-public record RunClasspathProfile(RunClasspathLayout layout, String discoveryProperty) {
-    public RunClasspathProfile {
-        Objects.requireNonNull(layout, "layout");
-        Objects.requireNonNull(discoveryProperty, "discoveryProperty");
-        if (discoveryProperty.isBlank()) {
-            throw new IllegalArgumentException("Discovery property must not be blank");
-        }
-    }
-
+/**
+ * Platform-provided configuration for exposing development mod outputs to the game loader.
+ *
+ * @param excludesModOutputs whether mod outputs are kept off the launch classpath and only handed to the loader
+ *                           through {@code discoveryProperty}, instead of being on both
+ * @param discoveryProperty  the system property the loader reads the discoverable mod outputs from
+ */
+@ApiStatus.Internal
+public record RunClasspathProfile(boolean excludesModOutputs, String discoveryProperty) {
     public static RunClasspathProfile modFolders() {
-        return new RunClasspathProfile(RunClasspathLayout.MOD_FOLDERS, "fml.modFolders");
+        return new RunClasspathProfile(false, "fml.modFolders");
     }
 
     public static RunClasspathProfile isolated(String discoveryProperty) {
-        return new RunClasspathProfile(RunClasspathLayout.ISOLATED_MOD_PATH, discoveryProperty);
-    }
-
-    public boolean excludesModOutputs() {
-        return layout.excludesModOutputs();
+        return new RunClasspathProfile(true, discoveryProperty);
     }
 }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -60,11 +61,26 @@ class RemappingTransformTest {
                 .isEqualTo(runtime.getSingleFile());
     }
 
+    @Test
+    void declaredMixinProviderKeepsItsBundledMixin() throws Exception {
+        var jar = writeJar("declared-provider.jar", true);
+        var project = createTransformProject(Set.of(jar.getFileName().toString()));
+        var configuration = createNamedConfiguration(project, jar, "named", null);
+
+        // A declared provider is the jar that is meant to supply Mixin, so the strip has to leave it alone -- and with
+        // nothing to strip and nothing to remap, the original artifact is passed straight through.
+        assertThat(configuration.getSingleFile()).isEqualTo(jar.toFile());
+    }
+
     private Configuration createNamedConfiguration(Path jar) throws Exception {
         return createNamedConfiguration(createTransformProject(), jar, "named", null);
     }
 
     private Project createTransformProject() throws Exception {
+        return createTransformProject(Set.of());
+    }
+
+    private Project createTransformProject(Set<String> mixinProviderFileNames) throws Exception {
         var project = ProjectBuilder.builder().build();
         project.getPlugins().apply(JavaPlugin.class);
         var objects = project.getObjects();
@@ -77,6 +93,7 @@ class RemappingTransformTest {
             transform.parameters(parameters -> {
                 parameters.getRemapOperation().getToolType().set(RemapOperation.ToolType.INSTALLER_TOOLS);
                 parameters.getRemapOperation().getMappings().from(mappings);
+                parameters.getMixinProviderFileNames().set(mixinProviderFileNames);
             });
             transform.getFrom()
                     .attribute(MinecraftMappings.ATTRIBUTE, srg)

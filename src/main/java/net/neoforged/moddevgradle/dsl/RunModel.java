@@ -13,6 +13,7 @@ import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.dsl.Dependencies;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
@@ -245,6 +246,17 @@ public abstract class RunModel implements Named, Dependencies {
     public Configuration getAdditionalRuntimeClasspathConfiguration() {
         return configuration;
     }
+
+    /**
+     * Additional paths that have to be loaded through the mod discovery mechanism of this run, next to the
+     * {@linkplain #getLoadedMods() mods} built by this project.
+     */
+    public abstract ConfigurableFileCollection getAdditionalDiscoveryPaths();
+
+    /**
+     * Additional paths that have to remain visible to the launch class loader of this run.
+     */
+    public abstract ConfigurableFileCollection getAdditionalLaunchPaths();
 
     /**
      * Changes the games log-level.

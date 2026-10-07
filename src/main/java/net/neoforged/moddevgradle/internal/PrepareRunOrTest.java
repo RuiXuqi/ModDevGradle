@@ -59,6 +59,7 @@ abstract class PrepareRunOrTest extends DefaultTask {
      * If absent, the standard configuration produced by {@link RunUtils#writeLogConfiguration} will be used.
      */
     @InputFile
+    @PathSensitive(PathSensitivity.ABSOLUTE)
     @Optional
     public abstract RegularFileProperty getLog4jConfigFileOverride();
 
@@ -123,11 +124,11 @@ abstract class PrepareRunOrTest extends DefaultTask {
     public abstract Property<Boolean> getDevLogin();
 
     /**
-     * If set, {@code -XstartOnFirstThread} is not added to macOS client runs. Used by toolchains whose
-     * LWJGL replacement must not run on the first thread (e.g. the legacy Apple LWJGL2 replacement).
+     * If set, {@code -XstartOnFirstThread} is not added to macOS client runs. Used by toolchains whose windowing
+     * library does not require running on the first thread.
      */
     @Input
-    abstract Property<Boolean> getSuppressXStartOnFirstThread();
+    public abstract Property<Boolean> getSuppressXStartOnFirstThread();
 
     private final ProgramArgsFormat programArgsFormat;
 

@@ -19,11 +19,19 @@ import org.jetbrains.annotations.Nullable;
  * @param testFixtures                If the NeoForge version for this Minecraft version supports test fixtures.
  * @param needsNeoForgeInMinecraftJar The FML version shipped by NeoForge in this Minecraft version requires NeoForge
  *                                    classes to be merged into the Minecraft jar to work.
+ * @param legacyLwjgl2Natives         Vanilla still runs on LWJGL 2, whose natives are published as per-OS artifacts
+ *                                    that have to be extracted, and which have no Apple Silicon build in Mojang's
+ *                                    repository.
+ * @param forgeUserdev3               Forge publishes the userdev archive for this Minecraft version under the
+ *                                    {@code userdev3} classifier, built from MCP data instead of NeoForm.
+ * @param legacyFmlLaunch             Forge for this Minecraft version launches through legacy FML on LaunchWrapper,
+ *                                    which is configured from launch variables instead of userdev run metadata.
  */
 public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersion,
         Log4jConfigurationVersion log4jConfigurationVersion, boolean splitDataRuns,
         boolean testFixtures, boolean modLocatorRework, boolean legacyClasspath,
-        boolean needsNeoForgeInMinecraftJar) implements VersionCapabilities, Serializable {
+        boolean needsNeoForgeInMinecraftJar, boolean legacyLwjgl2Natives, boolean forgeUserdev3,
+        boolean legacyFmlLaunch) implements VersionCapabilities, Serializable {
 
     private static final Logger LOG = Logging.getLogger(VersionCapabilitiesInternal.class);
 
@@ -42,6 +50,7 @@ public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersi
     private static final int MC_1_18_PRE2_INDEX = getReferenceVersionIndex("1.18-pre2");
     private static final int MC_1_17_PRE1_INDEX = getReferenceVersionIndex("1.17-pre1");
     private static final int MC_21W19A_INDEX = getReferenceVersionIndex("21w19a");
+    private static final int MC_1_12_2_INDEX = getReferenceVersionIndex("1.12.2");
 
     private static final VersionCapabilitiesInternal LATEST = ofVersionIndex(0);
     public static VersionCapabilitiesInternal latest() {
@@ -71,9 +80,13 @@ public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersi
         var modLocatorRework = hasModLocatorRework(versionIndex);
         var legacyClasspath = hasLegacyClasspath(versionIndex);
         var needsNeoForgeInMinecraftJar = needsNeoForgeInMinecraftJar(versionIndex);
+        var legacyLwjgl2Natives = hasLegacyLwjgl2Natives(versionIndex);
+        var forgeUserdev3 = hasForgeUserdev3(versionIndex);
+        var legacyFmlLaunch = hasLegacyFmlLaunch(versionIndex);
 
         return new VersionCapabilitiesInternal(minecraftVersion, javaVersion, log4jConfigurationVersion, splitData,
-                testFixtures, modLocatorRework, legacyClasspath, needsNeoForgeInMinecraftJar);
+                testFixtures, modLocatorRework, legacyClasspath, needsNeoForgeInMinecraftJar, legacyLwjgl2Natives,
+                forgeUserdev3, legacyFmlLaunch);
     }
 
     static Log4jConfigurationVersion getLog4jConfigurationVersion(int versionIndex) {
@@ -114,6 +127,21 @@ public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersi
 
     static boolean needsNeoForgeInMinecraftJar(int versionIndex) {
         return versionIndex >= MC_1_21_11_INDEX;
+    }
+
+    // 1.12.2 is the only version reached from here that predates LWJGL 3, FG3 userdev and modern FML, so these three
+    // compare against a single index instead of a range.
+
+    static boolean hasLegacyLwjgl2Natives(int versionIndex) {
+        return versionIndex == MC_1_12_2_INDEX;
+    }
+
+    static boolean hasForgeUserdev3(int versionIndex) {
+        return versionIndex == MC_1_12_2_INDEX;
+    }
+
+    static boolean hasLegacyFmlLaunch(int versionIndex) {
+        return versionIndex == MC_1_12_2_INDEX;
     }
 
     @Nullable
@@ -225,6 +253,9 @@ public record VersionCapabilitiesInternal(String minecraftVersion, int javaVersi
                 testFixtures,
                 modLocatorRework,
                 legacyClasspath,
-                needsNeoForgeInMinecraftJar);
+                needsNeoForgeInMinecraftJar,
+                legacyLwjgl2Natives,
+                forgeUserdev3,
+                legacyFmlLaunch);
     }
 }

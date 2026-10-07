@@ -170,13 +170,13 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
         }
 
         // This is the actual main launch configuration that launches the game
-        var modFoldersProvider = getModFoldersProvider(project, run.getLoadedMods(), null, classpath);
+        var modFoldersProvider = getModFoldersProvider(project, run.getLoadedMods(), null, classpath, run);
         var config = JavaApplicationLaunchConfig.builder(eclipseProjectName)
                 .vmArgs(
                         RunUtils.escapeJvmArg(RunUtils.getArgFileParameter(prepareTask.getVmArgsFile().get())),
                         RunUtils.escapeJvmArg(modFoldersProvider.getArgument()))
                 .args(RunUtils.escapeJvmArg(RunUtils.getArgFileParameter(prepareTask.getProgramArgsFile().get())))
-                .envVar(RunUtils.replaceModClassesEnv(run, modFoldersProvider))
+                .envVar(RunUtils.resolveIdeEnvironment(run, modFoldersProvider, prepareTask.getAssetProperties()))
                 .workingDirectory(run.getGameDirectory().get().getAsFile().getAbsolutePath())
                 .build(RunUtils.DEV_LAUNCH_MAIN_CLASS);
         writeEclipseLaunchConfig(project, launchConfigName, config);
@@ -185,13 +185,14 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
     protected static ModFoldersProvider getModFoldersProvider(Project project,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod) {
-        return getModFoldersProvider(project, modsProvider, testedMod, RunClasspathProfile.modFolders());
+        return getModFoldersProvider(project, modsProvider, testedMod, RunClasspathProfile.modFolders(), null);
     }
 
     protected static ModFoldersProvider getModFoldersProvider(Project project,
             Provider<Set<ModModel>> modsProvider,
             @Nullable Provider<ModModel> testedMod,
-            RunClasspathProfile classpath) {
+            RunClasspathProfile classpath,
+            @Nullable RunModel run) {
         var folders = RunUtils.buildModFolders(project, modsProvider, testedMod, (sourceSet, output) -> {
             output.from(RunUtils.findSourceSetProject(project, sourceSet).getProjectDir().toPath()
                     .resolve("bin")
@@ -200,9 +201,9 @@ sealed class EclipseIntegration extends IdeIntegration permits VsCodeIntegration
 
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(folders);
-        modFoldersProvider.getLayout().set(classpath.layout());
+        modFoldersProvider.getExcludesModOutputs().set(classpath.excludesModOutputs());
         modFoldersProvider.getDiscoveryProperty().set(classpath.discoveryProperty());
-        RunUtils.configureAdditionalRunPaths(project, modFoldersProvider);
+        RunUtils.configureAdditionalRunPaths(modFoldersProvider, run);
         return modFoldersProvider;
     }
 

@@ -49,3 +49,26 @@ Nonetheless, every single breaking change is documented here, along with a sugge
     dependencies yourself next to it. Builds using a shaded processor artifact (for example
     `org.spongepowered:mixin:<version>:processor`) or a modern fork such as `com.cleanroommc:sponge-mixin` need no
     change. See [LEGACY.md](LEGACY.md#mixins).
+- The `mixin` block of `net.neoforged.moddev.mcpforge` no longer has the `debugProperties`, `envProperties`,
+  `checksProperties`, `hotSwap`, `dumpTargetOnFailure`, `ignoreConstraints` and `initialiserInjectionMode` properties.
+  Nothing ever read them: setting one changed neither the annotation processor arguments nor the runs, so they only
+  looked like they worked.
+  - To fix: these are Mixin's own runtime options, so set them as system properties on the runs that need them, i.e.
+    `runs { client { systemProperty 'mixin.debug.verbose', 'true' } }`.
+- NeoFormRuntime is resolved from `io.github.ruixuqi:neoform-runtime` instead of `net.neoforged:neoform-runtime`, and
+  the default version is `2.0.52-legacy` instead of `2.0.18`. The MCP toolchain needs NFRT options that upstream NFRT
+  does not have yet (`--mcp-mappings` and the legacy MCP mapping result IDs), and the extension is shared by all three
+  plugins, so this affects NeoForge and legacy Forge projects as well. Expect NFRT's cache to be rebuilt once.
+  - To fix: nothing, in the normal case. To go back to upstream NFRT, set `neoFormRuntime.module` (Gradle property
+    `neoForge.neoFormRuntime.module`) to `net.neoforged:neoform-runtime` and pin `neoFormRuntime.version`. The
+    `net.neoforged.moddev.mcpforge` plugin does not work on upstream NFRT.
+- The VS Code run configurations are now named `<project> - <run>` and grouped by project, because a multi-project
+  build shares one `.vscode/launch.json` and same-named runs used to overwrite each other. This applies to all three
+  plugins, so existing entries are renamed on the next sync.
+  - To fix: update anything that references the old names, such as a `preLaunchTask` in `tasks.json`; the launch
+    configurations themselves need no change.
+- Minecraft 1.16.x and older now receive the Log4j 2.10-era system property `log4j.configurationFile` (and the
+  matching XML) instead of `log4j2.configurationFile`, which those Log4j versions do not read. This fixes logging on
+  those versions, but anything that scripted against the old property or file name has to follow along. The legacy
+  Forge plugin's documented range (1.17 to 1.20.1) is unaffected.
+  - To fix: reference `log4j.configurationFile` and the new XML where you referenced the old ones.

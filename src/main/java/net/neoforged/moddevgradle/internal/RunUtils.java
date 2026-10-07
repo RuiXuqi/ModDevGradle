@@ -2,6 +2,8 @@ package net.neoforged.moddevgradle.internal;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -9,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -19,6 +22,8 @@ import net.neoforged.moddevgradle.dsl.ModModel;
 import net.neoforged.moddevgradle.dsl.RunModel;
 import net.neoforged.moddevgradle.internal.utils.ExtensionUtils;
 import net.neoforged.moddevgradle.internal.utils.OperatingSystem;
+import net.neoforged.moddevgradle.internal.utils.StringUtils;
+import net.neoforged.nfrtgradle.DownloadedAssetsReference;
 import org.gradle.api.GradleException;
 import org.gradle.api.InvalidUserCodeException;
 import org.gradle.api.Project;
@@ -47,6 +52,15 @@ final class RunUtils {
     public static final String DEV_LAUNCH_MAIN_CLASS = "net.neoforged.devlaunch.Main";
     public static final String DEV_LOGIN_GAV = "net.covers1624:DevLogin:0.1.0.5"; // renovate
     public static final String DEV_LOGIN_MAIN_CLASS = "net.covers1624.devlogin.DevLogin";
+
+    /**
+     * Placeholders that ForgeGradle-era run templates use to reference the downloaded Minecraft assets.
+     * NFRT only writes the properties file that resolves them while the build is executing, so run models carry the
+     * placeholders verbatim and every consumer of {@link RunModel#getEnvironment()} resolves them where it uses them.
+     */
+    private static final String ASSET_INDEX_PLACEHOLDER = "{asset_index}";
+
+    private static final String ASSETS_ROOT_PLACEHOLDER = "{assets_root}";
 
     public static String escapeJvmArg(String arg) {
         var escaped = arg.replace("\\", "\\\\").replace("\"", "\\\"");
@@ -221,9 +235,26 @@ final class RunUtils {
         return "@" + argFile.getAsFile().getAbsolutePath();
     }
 
-    public static List<String> readArgFile(File file) throws IOException {
+    /**
+     * Reads back a VM or classpath argument file written by {@link PrepareRunOrTest} or
+     * {@link CreateLaunchScriptTask}. Those are written in the JVM's native encoding, because that is what the JVM
+     * assumes when it expands an {@code @argfile} itself.
+     */
+    public static List<String> readVmArgFile(File file) throws IOException {
+        return readArgFile(file, StringUtils.getNativeCharset());
+    }
+
+    /**
+     * Reads back a program argument file written by {@link PrepareRunOrTest}. Those are written as UTF-8, because that
+     * is what DevLaunch and FML JUnit read them as.
+     */
+    public static List<String> readProgramArgFile(File file) throws IOException {
+        return readArgFile(file, StandardCharsets.UTF_8);
+    }
+
+    private static List<String> readArgFile(File file, Charset charset) throws IOException {
         var result = new ArrayList<String>();
-        for (var line : Files.readAllLines(file.toPath())) {
+        for (var line : Files.readAllLines(file.toPath(), charset)) {
             line = line.strip();
             if (line.isEmpty() || line.startsWith("#")) {
                 continue;
@@ -257,34 +288,39 @@ final class RunUtils {
     }
 
     public static ModFoldersProvider getGradleModFoldersProvider(Project project, Provider<Set<ModModel>> modsProvider, Provider<ModModel> testedMod) {
-        return getGradleModFoldersProvider(project, modsProvider, testedMod, RunClasspathProfile.modFolders());
+        return getGradleModFoldersProvider(project, modsProvider, testedMod, RunClasspathProfile.modFolders(), null);
     }
 
     public static ModFoldersProvider getGradleModFoldersProvider(Project project,
             Provider<Set<ModModel>> modsProvider,
-            Provider<ModModel> testedMod,
-            RunClasspathProfile classpath) {
+            @Nullable Provider<ModModel> testedMod,
+            RunClasspathProfile classpath,
+            @Nullable RunModel run) {
         var modFoldersProvider = project.getObjects().newInstance(ModFoldersProvider.class);
         modFoldersProvider.getModFolders().set(getModFoldersForGradle(project, modsProvider, testedMod));
-        modFoldersProvider.getLayout().set(classpath.layout());
+        modFoldersProvider.getExcludesModOutputs().set(classpath.excludesModOutputs());
         modFoldersProvider.getDiscoveryProperty().set(classpath.discoveryProperty());
-        configureAdditionalRunPaths(project, modFoldersProvider);
+        configureAdditionalRunPaths(modFoldersProvider, run);
         return modFoldersProvider;
     }
 
-    static void configureAdditionalRunPaths(Project project, ModFoldersProvider modFoldersProvider) {
-        var hooks = McpToolchainHooks.get(project);
-        hooks.configureAdditionalRunDiscoveryPaths(modFoldersProvider.getAdditionalDiscoveryPaths());
-        hooks.configureAdditionalRunClasspathPaths(modFoldersProvider.getAdditionalLaunchPaths());
+    /**
+     * Copies the additional paths declared on a run into the provider.
+     * Providers that are not built for a particular run (such as the one used for unit tests) have none.
+     */
+    static void configureAdditionalRunPaths(ModFoldersProvider modFoldersProvider, @Nullable RunModel run) {
+        if (run == null) {
+            return;
+        }
+        modFoldersProvider.getAdditionalDiscoveryPaths().from(run.getAdditionalDiscoveryPaths());
+        modFoldersProvider.getAdditionalLaunchPaths().from(run.getAdditionalLaunchPaths());
     }
 
     public static ModFoldersProvider getGradleModFoldersProvider(Project project,
-            Provider<Set<ModModel>> modsProvider,
-            Provider<ModModel> testedMod,
-            RunClasspathProfile classpath,
-            Provider<SourceSet> sourceSet) {
-        var modFoldersProvider = getGradleModFoldersProvider(project, modsProvider, testedMod, classpath);
-        modFoldersProvider.getRuntimeClasspath().from(project.files(sourceSet.map(SourceSet::getRuntimeClasspath)));
+            RunModel run,
+            RunClasspathProfile classpath) {
+        var modFoldersProvider = getGradleModFoldersProvider(project, run.getLoadedMods(), null, classpath, run);
+        modFoldersProvider.getRuntimeClasspath().from(project.files(run.getSourceSet().map(SourceSet::getRuntimeClasspath)));
         return modFoldersProvider;
     }
 
@@ -292,7 +328,7 @@ final class RunUtils {
             Provider<SourceSet> sourceSet,
             ModFoldersProvider modFoldersProvider) {
         var runtimeClasspath = project.files(sourceSet.map(SourceSet::getRuntimeClasspath));
-        if (!modFoldersProvider.getLayout().get().excludesModOutputs()) {
+        if (!modFoldersProvider.getExcludesModOutputs().get()) {
             return project.files(runtimeClasspath, modFoldersProvider.getAdditionalLaunchPaths());
         }
         var filteredRuntimeClasspath = runtimeClasspath.filter(file -> {
@@ -323,11 +359,40 @@ final class RunUtils {
     }
 
     /**
-     * In the run model, the environment variable "MOD_CLASSES" is set to the gradle output folders by the legacy plugin,
-     * and we replace it with the IDE output folders for IDE runs.
+     * Resolves the asset placeholders in environment variable values, mirroring what {@link PrepareRunOrTest} does for
+     * the program arguments of a run template. Only callers that declared the properties file as a task input may call
+     * this, since it is written by the download assets task.
      */
-    public static Map<String, String> replaceModClassesEnv(RunModel model, ModFoldersProvider modFoldersProvider) {
-        var vars = model.getEnvironment().get();
+    static Map<String, String> resolveAssetPlaceholders(Map<String, String> environment, Provider<RegularFile> assetProperties) {
+        if (environment.values().stream().noneMatch(RunUtils::containsAssetPlaceholder)) {
+            return environment;
+        }
+
+        var assets = DownloadedAssetsReference.loadProperties(assetProperties.get().getAsFile());
+        var assetIndex = Objects.requireNonNull(assets.assetIndex(), "asset_index");
+        var assetsRoot = Objects.requireNonNull(assets.assetsRoot(), "assets_root");
+        var resolved = new LinkedHashMap<>(environment);
+        resolved.replaceAll((key, value) -> value
+                .replace(ASSET_INDEX_PLACEHOLDER, assetIndex)
+                .replace(ASSETS_ROOT_PLACEHOLDER, assetsRoot));
+        return resolved;
+    }
+
+    private static boolean containsAssetPlaceholder(String value) {
+        return value.contains(ASSET_INDEX_PLACEHOLDER) || value.contains(ASSETS_ROOT_PLACEHOLDER);
+    }
+
+    /**
+     * Builds the environment of an IDE run configuration.
+     *
+     * <p>In the run model, the environment variable "MOD_CLASSES" is set to the gradle output folders by the legacy plugin,
+     * and we replace it with the IDE output folders for IDE runs.
+     * IDE run configurations store their environment verbatim, so the asset placeholders have to be resolved here too.
+     */
+    public static Map<String, String> resolveIdeEnvironment(RunModel model,
+            ModFoldersProvider modFoldersProvider,
+            Provider<RegularFile> assetProperties) {
+        var vars = resolveAssetPlaceholders(model.getEnvironment().get(), assetProperties);
         if (vars.containsKey("MOD_CLASSES")) {
             final var copy = new HashMap<>(vars);
             copy.put("MOD_CLASSES", modFoldersProvider.getClassesArgument().get());
@@ -393,7 +458,7 @@ final class RunUtils {
 abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     @Inject
     public ModFoldersProvider() {
-        getLayout().convention(RunClasspathLayout.MOD_FOLDERS);
+        getExcludesModOutputs().convention(false);
         getDiscoveryProperty().convention("fml.modFolders");
     }
 
@@ -401,7 +466,7 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     abstract MapProperty<String, ModFolder> getModFolders();
 
     @Input
-    abstract Property<RunClasspathLayout> getLayout();
+    abstract Property<Boolean> getExcludesModOutputs();
 
     @Input
     abstract Property<String> getDiscoveryProperty();
@@ -421,7 +486,7 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
     @Internal
     Provider<String> getClassesArgument() {
         return getModFolderPaths().map(modFolders -> RunClasspathPartition.create(
-                new RunClasspathProfile(getLayout().get(), getDiscoveryProperty().get()),
+                new RunClasspathProfile(getExcludesModOutputs().get(), getDiscoveryProperty().get()),
                 List.of(),
                 modFolders,
                 List.of(),
@@ -457,7 +522,7 @@ abstract class ModFoldersProvider implements CommandLineArgumentProvider {
                 .map(File::toPath)
                 .toList();
         return RunClasspathPartition.create(
-                new RunClasspathProfile(getLayout().get(), getDiscoveryProperty().get()),
+                new RunClasspathProfile(getExcludesModOutputs().get(), getDiscoveryProperty().get()),
                 runtimeClasspath,
                 getModFolderPaths().get(),
                 additionalDiscoveryPaths,

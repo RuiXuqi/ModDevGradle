@@ -1,9 +1,37 @@
 # ModDevGradle Legacy Forge Plugin
 ModDevGradle has a secondary plugin (ID: `net.neoforged.moddev.legacyforge`, released alongside the normal plugin with the same version)
-that adds support for developing mods against MinecraftForge and Vanilla Minecraft versions 1.12.2 up to 1.20.1.
+that adds support for developing mods against MinecraftForge and Vanilla Minecraft versions 1.17 up to 1.20.1.
+Minecraft 1.12.2 is served by a separate plugin, `net.neoforged.moddev.mcpforge`; see [its section](#minecraft-1122) below.
 
 The legacy plugin is an "addon" plugin, meaning it operates on top of the normal plugin. This means that the APIs normally used
 are also available when using the legacy plugin.
+
+## Applying this fork
+
+This fork is published to Maven Central as `io.github.ruixuqi:moddev-gradle` (see
+[its versions](https://central.sonatype.com/artifact/io.github.ruixuqi/moddev-gradle)), not to the Gradle Plugin
+Portal, and it keeps the `net.neoforged.moddev.*` plugin ids. The Portal has plugins under those ids already — the
+upstream ones — so a bare `plugins { id '...' version '...' }` would resolve upstream instead of this fork. Point the
+ids at the fork's artifact in `settings.gradle`:
+
+```groovy
+pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.namespace == 'net.neoforged.moddev') {
+                useModule("io.github.ruixuqi:moddev-gradle:${requested.version}")
+            }
+        }
+    }
+}
+```
+
+Then apply the plugin with the fork's version, e.g. `id 'net.neoforged.moddev.mcpforge' version '2.0.198-legacy'`.
+The same block covers `net.neoforged.moddev` and `net.neoforged.moddev.legacyforge`.
 
 ## Basic Usage for MinecraftForge Mods
 An example `build.gradle` file for developing a mod against MinecraftForge for 1.20.1 is provided below:
@@ -41,11 +69,21 @@ legacyForge {
 }
 ```
 
+### Minecraft 1.12.2
+
 Minecraft 1.12.2 uses the isolated MCP toolchain plugin:
 
 ```groovy
 plugins {
     id 'net.neoforged.moddev.mcpforge' version '<version>'
+}
+
+java {
+    toolchain {
+        // Forge 1.12.2 runs on Java 8. Gradle provisions a JDK 8 automatically when the
+        // foojay-resolver-convention plugin is applied in settings.gradle.
+        languageVersion = JavaLanguageVersion.of(8)
+    }
 }
 
 mcpForge {
@@ -57,25 +95,28 @@ mcpForge {
 ```
 
 MDG will use Forge's `userdev3` artifact for 1.12.2. This requires an NFRT build with legacy MCP support
-(`--mcp-mappings` and the legacy MCP mapping result IDs). Until that NFRT release is the MDG default, set
-`neoFormRuntime.version` to a compatible published version or substitute a local NFRT legacy build.
+(`--mcp-mappings` and the legacy MCP mapping result IDs); MDG defaults NFRT to `2.0.52-legacy`, which has it.
+`neoFormRuntime.version` therefore only needs setting to pin an older NFRT deliberately, which opts out of the
+NFRT build this MDG release was tested against.
 
-NFRT's 1.12.2 legacy MCP pipeline uses `de.oceanlabs.mcp:mcp_stable:39-1.12@zip` by default; if you need a
-different MCP CSV mapping zip, configure it explicitly:
+NFRT's 1.12.2 legacy MCP pipeline defaults to `de.oceanlabs.mcp:mcp_stable:39-1.12@zip`, so `mcpMappings` is
+optional and only overrides that default. It does have a second effect: when it is set, MDG mirrors the MCP data
+into the ForgeGradle-2 cache layout (`populateForgeGradleMcpCache`) and hands the runs the
+`net.minecraftforge.gradle.GradleStart.*` properties pointing at it. Mods that read their mappings the
+ForgeGradle-2 way — CodeChickenLib and friends — need that, so leave `mcpMappings` set if your dependencies do.
+Cleanroom's loader does not read those properties, so the mirroring is skipped there.
 
-```groovy
-mcpForge {
-    enable {
-        forgeVersion = "1.12.2-14.23.5.2860"
-        mcpMappings = "de.oceanlabs.mcp:mcp_stable:39-1.12@zip"
-    }
-}
-```
+Coming from ForgeGradle 2 or RetroFuturaGradle, the mapping is direct: `mcpMappings` takes the same
+`de.oceanlabs.mcp:mcp_stable:<mappings>-1.12@zip` coordinate the `mappings` channel resolved to, the
+coremod project properties `coreModPluginPath` / `coreModClass` / `modGroup` keep working, and the
+ForgeGradle-2 MCP cache is populated so scripts and tools that hardcode it keep finding the mappings. The
+`minecraft { }` block is replaced by `mcpForge { enable { } }` shown above; `reobfJar` stays the publishable
+artifact.
 
 ### Cleanroom 1.12.2
 
 Cleanroom support uses the same isolated MCP toolchain plugin. The currently verified Cleanroom version is
-`0.5.17-alpha`; both the mod project and game runs require Java 25.
+`0.6.10-alpha`; both the mod project and game runs require Java 25.
 
 ```groovy
 plugins {
@@ -88,13 +129,9 @@ java {
     }
 }
 
-neoFormRuntime {
-    version = '2.0.29-legacy'
-}
-
 mcpForge {
     enable {
-        cleanroomVersion = '0.5.17-alpha'
+        cleanroomVersion = '0.6.14-alpha'
         mcpMappings = 'de.oceanlabs.mcp:mcp_stable:39-1.12@zip'
     }
 
@@ -111,17 +148,14 @@ mcpForge {
 }
 ```
 
-NFRT `2.0.29-legacy` is not published remotely yet. Until it is available from the configured repositories,
-publish the matching `legacy` branch of NeoFormRuntime to Maven Local and add `mavenLocal()` to the project's
-repositories. This is a pre-release provisioning requirement, not a repository that the plugin adds globally.
-Use Gradle 9.1 or newer when running the Gradle daemon on Java 25; Gradle 9.6.1 is the currently verified
+Cleanroom 1.12.2 needs the same NFRT build as Forge 1.12.2. MDG's default, `2.0.52-legacy`, covers Cleanroom
+spec 2, patched-source recompilation, and SRG-to-MCP TSRG support, so no `neoFormRuntime` block is needed.
+Use Gradle 9.1 or newer when running the Gradle daemon on Java 25; Gradle 9 is the currently verified
 baseline. MDG uses the same Java 25 toolchain for Cleanroom artifact preparation and game launches, so a
 Cleanroom-only workspace does not need Java 21 installed.
 
 MDG reads Cleanroom's userdev and installer metadata to select LWJGL 3.4.1 modules and exactly one matching
 native classifier for the current operating system and architecture; do not add LWJGL 2 or native jars manually.
-The full client and server runtime smoke tests currently cover Windows x86_64. Other supported native classifiers
-are selected from the same metadata but have not received the same end-to-end runtime smoke coverage yet.
 
 Cleanroom development runs keep mod outputs and runtime mod jars off the parent JVM classpath and expose them
 through `crl.dev.extrapath`. MDG configures this automatically for Gradle and IDE-delegated runs. The
@@ -192,8 +226,9 @@ legacyForge {
 ```
 
 ## Disabling Decompilation and Recompilation
-As of MDG Legacy 2.0.124, the decompilation/recompilation pipeline can be disabled, similarly to the regular plugin,
-and starting in MDG 2.0.136, it is disabled by default in CI environments (if the `CI` environment variable is set to `true`).
+As of MDG Legacy 2.0.124, the decompilation/recompilation pipeline can be disabled, similarly to the regular plugin;
+starting in MDG 2.0.136, it is disabled by default in CI environments (if the `CI` environment variable is set to
+`true`). The `net.neoforged.moddev.mcpforge` plugin does not support this: its toolchain only has a recompile path.
 
 To disable it manually, use the following:
 ```groovy
@@ -262,6 +297,38 @@ jar {
     ])
 }
 ```
+
+On 1.12.2 (`net.neoforged.moddev.mcpforge`), the plugin can write that attribute for you from the configs you declared,
+controlled by the `writeConfigsToJarManifest` toggle of the `mixin` block:
+
+```groovy
+mixin {
+    config 'mixins.mymod.json'
+    writeConfigsToJarManifest = true
+}
+```
+
+It defaults to `true` on Cleanroom, whose loader is the only one that reads `MixinConfigs`, and to `false` on Forge and
+in Vanilla mode, where the configs reach the game as `--mixin.config` arguments instead. Turn it on if you ship to a
+loader that does read the attribute, and off if you would rather write the attribute yourself. Since the platform
+default is only a convention, your own value wins whether you set it before or after `mcpForge { enable { } }`.
+
+### Choosing the Mixin runtime on 1.12.2
+
+While a mod dependency is remapped, any `org.spongepowered.asm.*` classes it bundles are removed, so that an old Mixin
+copy shipped inside a mod jar cannot shadow the Mixin version your workspace is meant to run on. The jars that are
+*supposed* to supply Mixin — MixinBooter, a cleanmix-style provider, or the Mixin jar itself — have to be declared, or
+they get stripped like everything else:
+
+```groovy
+mcpForge {
+    mixinProvider 'zone.rong:mixinbooter:10.7'
+    // ...
+}
+```
+
+If a run fails with `ClassNotFoundException: org.spongepowered.asm.launch.MixinBootstrap` or your mixins silently do
+not apply, the jar providing Mixin is missing from this list.
 
 ## Effects of enabling legacy forge modding
 

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.JarInputStream;
 import org.gradle.api.GradleException;
@@ -12,8 +13,13 @@ import org.gradle.api.artifacts.ComponentMetadataContext;
 import org.gradle.api.artifacts.ComponentMetadataRule;
 import org.gradle.api.artifacts.repositories.RepositoryResourceAccessor;
 import org.gradle.api.model.ObjectFactory;
+import org.jetbrains.annotations.ApiStatus;
 
-abstract class LegacyMetadataTransform implements ComponentMetadataRule {
+@ApiStatus.Internal
+public abstract class LegacyMetadataTransform implements ComponentMetadataRule {
+    /** The variants Gradle synthesizes from a POM when a module publishes no Gradle module metadata. */
+    private static final List<String> POM_DERIVED_VARIANTS = List.of("compile", "runtime");
+
     protected final ObjectFactory objects;
     private final RepositoryResourceAccessor repositoryResourceAccessor;
 
@@ -42,8 +48,22 @@ abstract class LegacyMetadataTransform implements ComponentMetadataRule {
         }
         adaptWithConfig(context, configRootHolder[0]);
 
+        disableImplicitVariants(context);
+    }
+
+    /**
+     * Prevents Gradle from selecting the variants a module exposes on its own, so that only the variants declared by
+     * our metadata rules remain selectable. Implemented by moving them onto a capability nothing ever requests.
+     *
+     * @param additionalVariantNames Variants to disable on top of the POM-derived ones, for modules that publish
+     *                               their own Gradle module metadata.
+     */
+    public static void disableImplicitVariants(ComponentMetadataContext context, String... additionalVariantNames) {
+        var variantNames = new ArrayList<>(POM_DERIVED_VARIANTS);
+        variantNames.addAll(List.of(additionalVariantNames));
+
         // Use a fake capability to make it impossible for the implicit variants to be selected
-        for (var implicitVariantName : List.of("compile", "runtime")) {
+        for (var implicitVariantName : variantNames) {
             var details = context.getDetails();
             details.withVariant(implicitVariantName, variant -> {
                 variant.withCapabilities(caps -> {

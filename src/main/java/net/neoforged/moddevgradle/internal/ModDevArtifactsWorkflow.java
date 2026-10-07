@@ -248,7 +248,7 @@ public record ModDevArtifactsWorkflow(
             // Technically, the Minecraft dependencies do not strictly need to be on the classpath because they are pulled from the legacy class path.
             // However, we do it anyway because this matches production environments, and allows launch proxies such as DevLogin to use Minecraft's libraries.
             config.getDependencies().add(moddingDependencies.gameLibrariesDependency());
-            McpToolchainHooks.get(project).configureRuntimeNatives(config, dependencyFactory, versionCapabilities.minecraftVersion());
+            addAdditionalGameLibraries(config, moddingDependencies);
         });
 
         // Configuration in which we place the required dependencies to develop mods for use in the compile-classpath.
@@ -259,7 +259,7 @@ public record ModDevArtifactsWorkflow(
             config.setCanBeConsumed(false);
             config.getDependencies().addLater(minecraftClassesDependency);
             config.getDependencies().add(moddingDependencies.gameLibrariesDependency());
-            McpToolchainHooks.get(project).configureRuntimeNatives(config, dependencyFactory, versionCapabilities.minecraftVersion());
+            addAdditionalGameLibraries(config, moddingDependencies);
             if (!versionCapabilities.needsNeoForgeInMinecraftJar() && moddingDependencies.neoForgeDependency() != null) {
                 config.getDependencies().add(moddingDependencies.neoForgeDependency());
             }
@@ -292,6 +292,24 @@ public record ModDevArtifactsWorkflow(
         }
 
         return result;
+    }
+
+    /**
+     * Adds the platform specific libraries that have to accompany the game libraries in the given configuration,
+     * and excludes the modules they replace from every dependency of that configuration.
+     */
+    static void addAdditionalGameLibraries(Configuration configuration, ModdingDependencies dependencies) {
+        var exclusions = dependencies.gameLibraryExclusions();
+        if (!exclusions.isEmpty()) {
+            configuration.getDependencies().configureEach(dependency -> {
+                if (dependency instanceof ModuleDependency moduleDependency) {
+                    for (var exclusion : exclusions) {
+                        moduleDependency.exclude(Map.of("group", exclusion.group(), "module", exclusion.module()));
+                    }
+                }
+            });
+        }
+        configuration.getDependencies().addAll(dependencies.additionalGameLibraries());
     }
 
     /**

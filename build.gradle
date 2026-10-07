@@ -379,6 +379,9 @@ abstract class GenerateRepoFilter extends DefaultTask {
         // Required by Forge 1.12.2 and still hosted on Mojang's libraries maven, but not
         // referenced by Mojang's vanilla version manifests.
         artifacts.add(new Artifact('lzma', 'lzma'))
+        // The parent POM of the LWJGL 2 modules. Resolving org.lwjgl.lwjgl:* from Mojang's maven needs it, and being a
+        // POM rather than a library it is not named by any version manifest either.
+        artifacts.add(new Artifact('org.lwjgl.lwjgl', 'parent'))
         final artifactList = artifacts.toList()
         Collections.sort(artifactList)
         final clazz = """

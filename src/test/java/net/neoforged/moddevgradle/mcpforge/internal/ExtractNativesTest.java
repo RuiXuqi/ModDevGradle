@@ -1,4 +1,4 @@
-package net.neoforged.moddevgradle.internal;
+package net.neoforged.moddevgradle.mcpforge.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

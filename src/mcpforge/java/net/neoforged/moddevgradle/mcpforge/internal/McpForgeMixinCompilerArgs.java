@@ -15,60 +15,65 @@ import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.process.CommandLineArgumentProvider;
+import org.jetbrains.annotations.ApiStatus;
 
-abstract class MixinCompilerArgs implements CommandLineArgumentProvider {
+/**
+ * Supplies the Mixin annotation processor with MixinGradle's {@code -A} argument surface, driven by SRG mappings.
+ */
+@ApiStatus.Internal
+public abstract class McpForgeMixinCompilerArgs implements CommandLineArgumentProvider {
     @Inject
-    public MixinCompilerArgs() {}
+    public McpForgeMixinCompilerArgs() {}
 
     @OutputFile
-    protected abstract RegularFileProperty getOutMappings();
+    public abstract RegularFileProperty getOutMappings();
 
     @OutputFile
-    protected abstract RegularFileProperty getRefmap();
+    public abstract RegularFileProperty getRefmap();
 
     @InputFile
     @PathSensitive(PathSensitivity.NAME_ONLY)
-    protected abstract RegularFileProperty getInMappings();
+    public abstract RegularFileProperty getInMappings();
 
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
-    protected abstract ConfigurableFileCollection getExtraMappings();
+    public abstract ConfigurableFileCollection getExtraMappings();
 
     @Input
     @Optional
-    protected abstract Property<String> getDefaultObfuscationEnv();
+    public abstract Property<String> getDefaultObfuscationEnv();
 
     @Input
     @Optional
-    protected abstract Property<Boolean> getQuiet();
+    public abstract Property<Boolean> getQuiet();
 
     @Input
     @Optional
-    protected abstract Property<Boolean> getShowMessageTypes();
+    public abstract Property<Boolean> getShowMessageTypes();
 
     @Input
     @Optional
-    protected abstract Property<Boolean> getDisableTargetValidator();
+    public abstract Property<Boolean> getDisableTargetValidator();
 
     @Input
     @Optional
-    protected abstract Property<Boolean> getDisableTargetExport();
+    public abstract Property<Boolean> getDisableTargetExport();
 
     @Input
     @Optional
-    protected abstract Property<Boolean> getDisableOverwriteChecker();
+    public abstract Property<Boolean> getDisableOverwriteChecker();
 
     @Input
     @Optional
-    protected abstract Property<String> getOverwriteErrorLevel();
+    public abstract Property<String> getOverwriteErrorLevel();
 
     @Input
     @Optional
-    protected abstract MapProperty<String, String> getTokens();
+    public abstract MapProperty<String, String> getTokens();
 
     @Input
     @Optional
-    protected abstract MapProperty<String, String> getMessages();
+    public abstract MapProperty<String, String> getMessages();
 
     @Override
     public Iterable<String> asArguments() {

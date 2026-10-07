@@ -1,10 +1,17 @@
 package net.neoforged.moddevgradle.internal;
 
+import java.util.List;
 import java.util.Map;
 import net.neoforged.moddevgradle.internal.utils.VersionCapabilitiesInternal;
 import org.gradle.api.artifacts.ModuleDependency;
 import org.jetbrains.annotations.Nullable;
 
+/**
+ * @param additionalGameLibraries Dependencies that have to be added next to {@link #gameLibrariesDependency()} in
+ *                                every configuration that provides the game's libraries.
+ * @param gameLibraryExclusions   Modules that have to be excluded from every dependency of those configurations, so
+ *                                that {@link #additionalGameLibraries()} can replace them.
+ */
 public record ModdingDependencies(
         @Nullable ModuleDependency neoForgeDependency,
         @Nullable String neoForgeDependencyNotation,
@@ -13,12 +20,30 @@ public record ModdingDependencies(
         ModuleDependency gameLibrariesDependency,
         @Nullable ModuleDependency modulePathDependency,
         @Nullable ModuleDependency runTypesConfigDependency,
-        @Nullable ModuleDependency testFixturesDependency) {
+        @Nullable ModuleDependency testFixturesDependency,
+        List<ModuleDependency> additionalGameLibraries,
+        List<ModuleExclusion> gameLibraryExclusions) {
+    /**
+     * @param group  Group of the excluded module.
+     * @param module Name of the excluded module.
+     */
+    public record ModuleExclusion(String group, String module) {}
+
     public static ModdingDependencies create(ModuleDependency neoForge,
             String neoForgeNotation,
             @Nullable ModuleDependency neoForm,
             @Nullable String neoFormNotation,
             VersionCapabilitiesInternal versionCapabilities) {
+        return create(neoForge, neoForgeNotation, neoForm, neoFormNotation, versionCapabilities, List.of(), List.of());
+    }
+
+    public static ModdingDependencies create(ModuleDependency neoForge,
+            String neoForgeNotation,
+            @Nullable ModuleDependency neoForm,
+            @Nullable String neoFormNotation,
+            VersionCapabilitiesInternal versionCapabilities,
+            List<ModuleDependency> additionalGameLibraries,
+            List<ModuleExclusion> gameLibraryExclusions) {
         var runTypesDataDependency = neoForge.copy()
                 .capabilities(caps -> caps.requireCapability("net.neoforged:neoforge-moddev-config"));
         var modulePathDependency = neoForge.copy()
@@ -42,10 +67,19 @@ public record ModdingDependencies(
                 librariesDependency,
                 modulePathDependency,
                 runTypesDataDependency,
-                testFixturesDependency);
+                testFixturesDependency,
+                additionalGameLibraries,
+                gameLibraryExclusions);
     }
 
     public static ModdingDependencies createVanillaOnly(ModuleDependency neoForm, String neoFormNotation) {
+        return createVanillaOnly(neoForm, neoFormNotation, List.of(), List.of());
+    }
+
+    public static ModdingDependencies createVanillaOnly(ModuleDependency neoForm,
+            String neoFormNotation,
+            List<ModuleDependency> additionalGameLibraries,
+            List<ModuleExclusion> gameLibraryExclusions) {
         var librariesDependency = neoForm.copy()
                 .capabilities(c -> c.requireCapability("net.neoforged:neoform-dependencies"));
 
@@ -57,6 +91,8 @@ public record ModdingDependencies(
                 librariesDependency,
                 null,
                 null,
-                null);
+                null,
+                additionalGameLibraries,
+                gameLibraryExclusions);
     }
 }

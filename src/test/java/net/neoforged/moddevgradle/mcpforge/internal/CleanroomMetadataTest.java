@@ -1,7 +1,9 @@
 package net.neoforged.moddevgradle.mcpforge.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import org.gradle.api.InvalidUserCodeException;
 import org.junit.jupiter.api.Test;
 
 class CleanroomMetadataTest {
@@ -69,6 +71,43 @@ class CleanroomMetadataTest {
                         "linux", "natives-linux",
                         "windows", "natives-windows"));
         assertThat(metadata.libraries().get(1).natives()).isEmpty();
+    }
+
+    @Test
+    void fillsInOptionalUserdevArrays() {
+        var metadata = CleanroomMetadata.parseUserdev("""
+                {
+                  "mcp": "de.oceanlabs.mcp:mcp_config:1.12.2-20260220.202731@zip",
+                  "universal": "com.cleanroommc:cleanroom:0.5.17-alpha:universal@jar",
+                  "sources": "com.cleanroommc:cleanroom:0.5.17-alpha:sources@jar",
+                  "spec": 2
+                }
+                """);
+
+        assertThat(metadata.ats()).isEmpty();
+        assertThat(metadata.libraries()).isEmpty();
+    }
+
+    @Test
+    void rejectsUserdevMetadataWithoutTheRequiredCoordinates() {
+        var error = assertThrows(
+                InvalidUserCodeException.class,
+                () -> CleanroomMetadata.parseUserdev("{\"spec\": 2}"));
+
+        assertThat(error)
+                .hasMessageContaining("userdev metadata")
+                .hasMessageContaining("cleanroomVersion");
+    }
+
+    @Test
+    void rejectsInstallerLibrariesWithoutAName() {
+        var error = assertThrows(
+                InvalidUserCodeException.class,
+                () -> CleanroomMetadata.parseInstaller("{\"libraries\": [{\"rules\": []}]}"));
+
+        assertThat(error)
+                .hasMessageContaining("installer metadata")
+                .hasMessageContaining("cleanroomVersion");
     }
 
     @Test
